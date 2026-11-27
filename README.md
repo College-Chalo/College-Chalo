@@ -1,6 +1,6 @@
 # College - Chalo
 
-A free campus carpool demo for the Chandigarh University community in Gharuan. Two independent sessions share one transactional database. All identities, verification records and boarding details are fictional. Stops and journey times are proposed.
+College - Chalo connects CU day scholars with students, faculty and staff already driving to campus. Members book a seat between a listed public stop and a named campus gate. The current release is a free, local classroom demo. Two independent sessions share one transactional database. All identities, verification records and boarding details are fictional. Stops and journey times are proposed.
 
 ## Run on Linux
 
@@ -18,7 +18,7 @@ The seed is for **tomorrow in Asia/Kolkata on first startup**. To repeat the pre
 
 | Time | Account | Click and observe |
 |---|---|---|
-| 0:00 | Normal window · Meera (Faculty) | Open **My trips**. Tomorrow's Kharar Bus Stand → Gharuan Campus Gate offer departs 08:00 IST, arrives 08:30, has two seats and permits Faculty. |
+| 0:00 | Normal window · Meera (Faculty) | Open **My trips**. Tomorrow's Kharar Bus Stand → CU Gate No. 2 offer departs 08:00 IST, arrives 08:30, has two seats and permits Faculty. |
 | 0:20 | Private window · Simran (Student) | **Find a ride** opens with the same date and public stops. **Preferences** shows all driver roles. Search. The faculty-only offer is absent. |
 | 0:40 | Meera | **My trips → Edit ride conditions → All verified members → Save ride conditions**. |
 | 0:55 | Simran | Refresh. The offer has two seats. To show both sides have a choice, select only Student under driver roles and search, then restore All verified members and search. Click **Request one seat**. The booking is Pending. |
@@ -29,12 +29,24 @@ Account → Switch demo account changes only that browser session. Ordinary tabs
 
 ## How the app works
 
-- A proposed three-stop Punjab corridor supports both directions, inclusive subroutes, pickup windows and campus-local dates. Each leg takes a simulated 15 minutes. A booking occupies one seat for the entire offer.
-- Drivers and passengers choose any subset of campus roles independently. Clearing all roles admits all three. Account defaults prefill future trips. Each request stores its route and preferences. A woman can request a woman driver on a mixed ride or require an expressly women-only offer. Gender is voluntary and editable in Account.
+- Choose CU Gate No. 2, CU Gate No. 3 or CU VIP Gate on the interactive schematic. Kharar Bus Stand and Khanpur Chowk are sample public stops. Swap the endpoints for the return journey. Matching requires the exact gate, direction, valid stop order and pickup window. Each leg takes a simulated 15 minutes. A booking occupies one seat for the entire offer.
+- Student drivers carry students only. Faculty and staff drivers may choose any subset of the three roles. Passengers separately choose which driver roles they accept. Clearing all roles admits all three. Account defaults prefill future trips. Each request stores its route and preferences. A woman can request a woman driver on a mixed ride or require an expressly women-only offer. Members may self-declare Woman or Man, or stay undisclosed. A driver can restrict passengers by declaration, and a passenger can choose a woman or man driver. Unrestricted rides accept undisclosed members.
 - Search, request and acceptance use the same eligibility function. Edits invalidate incompatible pending requests and reject changes that break an accepted booking. Confirmed bookings determine capacity inside a SQLite write transaction. A partial unique index allows one active request per person and offer.
 - My trips handles declines, withdrawals, cancellations, completed trips, private feedback and trip-linked reports. Drivers can mark a booking completed after scheduled arrival. Blocks cancel active bookings together and prevent future matching in either direction. Feedback, reports and the moderation audit are restricted to the classroom moderator. Pause and suspension stop new matches while leaving view/cancel available.
 - Account displays persistent in-app notifications. Email, push, real verification, payments, location collection and emergency dispatch are absent. The 112 link opens the device dialler. Configure a staffed campus contact and hours together for a live pilot.
 - Demo membership proves only possession of the selected fictional persona. Anyone using the local chooser can play the moderator. Live authentication and operator permissions require implementation before hosting.
+
+## Gates, fares and trip accounting
+
+- The map is a schematic selector. Stops come from `static/routes.js`. There is no arbitrary-address booking, live GPS or verified street-navigation data. A weekly offer publishes one independent ride on the same weekday for four weeks, subject to driver and vehicle approval covering every date.
+- Demo fares are always ₹0. Sign in as **Noor → Moderation → One-way fare reference** to enter a checked baseline for one stop, gate and direction. The default discount is ₹5, configurable up to ₹10. A missing baseline shows **Reference fare pending**. Reverse and intermediate journeys have separate references.
+- Example only: enter ₹30 with a ₹5 discount and the passenger sees an estimate of ₹25. Requests snapshot their estimate. Later baseline updates affect future requests.
+- Use **My trips → Mark completed after arrival** for passengers who actually travelled. The first completion creates one numbered driver journey. Additional passengers and retries keep that number. Empty and fully cancelled rides do not count. Three completed ₹25 seats on trip five show ₹75 estimated driver share and ₹0 platform fee. From trip six the fee is undecided; no payout or fee is collected.
+- Existing databases migrate automatically. The old generic gate retains its historical label. Drivers should cancel active legacy offers and publish replacements for a named gate. Historical bookings keep their statuses; existing requests do not gain a retroactive fare. For a fresh classroom presentation choose a new DB_PATH.
+
+## Before a live pilot
+
+Confirm the public pickup points, campus gate access and one-way reference fares. Obtain CU-authorized affiliation and driver checks, insurance and transport determinations for paid trips, and named moderation coverage. See [PILOT.md](PILOT.md). Production authentication, payments and live navigation are outside this classroom release.
 
 ## Checks and source map
 
@@ -53,27 +65,7 @@ Build checks TypeScript/JavaScript syntax. Node executes TypeScript directly. Au
 |---|---|
 | server.ts | Local HTTP API, static allowlist, signed-in session lookup, origin checks, throttling |
 | rides.ts | Transactions, matching, moderation, seed and migration startup |
-| migrations/001.sql | Initial tables, constraints and active-booking index |
+| migrations/*.sql | Versioned schema, estimate snapshots and completed-trip ledger |
 | static/app.js, static/en.js | Mobile UI, page templates and shared English labels. Translate the remaining template copy alongside the shared strings. |
 | static/*.svg | Editable symbol, wordmark, monochrome and favicon |
 | PILOT.md | Permissions, privacy, operating duties, alternatives, survey and scorecard |
-
-## Push the supplied commit to GitHub
-
-The release archive includes a Git bundle so the original commit can be pushed unchanged. For an authenticated GitHub CLI on your own computer, from the unpacked directory containing the bundle:
-
-```sh
-git clone College-Chalo.bundle College-Chalo-git
-cd College-Chalo-git
-git remote rename origin delivery
-gh repo create SushantVerma7969/College-Chalo --private --source=. --remote=origin --push
-```
-
-If you already created a private empty repository, use the following in the cloned project after renaming the bundle remote. First confirm it is the intended private project.
-
-```sh
-git remote add origin https://github.com/SushantVerma7969/College-Chalo.git
-git push -u origin main
-```
-
-For an existing initialized project, inspect its history and use a feature branch/PR. Never force-push over existing work.

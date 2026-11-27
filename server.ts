@@ -9,7 +9,7 @@ const port=Number(process.env.PORT||3030);
 const host='127.0.0.1';
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
 const attempts=new Map<string,{count:number,end:number}>();
-const files=new Set(['index.html','style.css','app.js','en.js','symbol.svg','wordmark.svg','mono.svg','favicon.svg','corridor.svg']);
+const files=new Set(['index.html','style.css','app.js','en.js','routes.js','symbol.svg','wordmark.svg','mono.svg','favicon.svg','corridor.svg']);
 createServer(async(req,res)=>{
   const send=(code:number,data:unknown)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(data))};
   res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');

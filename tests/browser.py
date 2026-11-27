@@ -31,9 +31,13 @@ def run():
             for page, name in [(driver, 'Meera Faculty'), (rider, 'Simran Student')]:
                 page.goto(URL)
                 expect(page.get_by_role('heading', name='Where to?')).to_be_visible()
+                if page is driver:
+                    page.get_by_role('button', name='CU VIP Gate').click()
+                    expect(page.get_by_label('Destination')).to_have_value('5')
+                    page.get_by_role('button', name='CU Gate No. 2').click()
                 swap = page.get_by_role('button', name='Swap pickup and destination')
                 swap.click()
-                expect(page.get_by_label('Pickup landmark')).to_have_value('2')
+                expect(page.get_by_label('Pickup landmark')).to_have_value('3')
                 swap.click()
                 click(page, 'Find a ride')
                 expect(page.get_by_role('status')).to_have_text('Choose a demo profile to see eligible rides.')

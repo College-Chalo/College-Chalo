@@ -20,7 +20,7 @@ test('two independent HTTP workers race for one seat; direct faculty-only reques
  const call=(op:string,data:any,cookie='',port=ports[0])=>fetch('http://localhost:'+port+'/api/'+op,{method:'POST',headers:{'Content-Type':'application/json',cookie},body:JSON.stringify(data)});
  async function login(id:number){return (await call('login',{id})).headers.get('set-cookie')!.split(';')[0]}
  const [d,p,q]=await Promise.all([1,2,3].map(login));
- const f={id:1,a:0,b:2,day:day(1),minute:480,width:0,gender:'Any',roles:[]};
+ const f={id:1,a:0,b:3,day:day(1),minute:480,width:0,gender:'Any',roles:[]};
  assert.equal((await call('request',f,p)).status,400);
  assert.equal((await call('edit',{id:1,roles:[]},d)).status,200);
  for(const cookie of [p,q])assert.equal((await call('request',f,cookie)).status,200);
