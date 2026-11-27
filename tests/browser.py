@@ -33,7 +33,7 @@ def run():
                 expect(page.get_by_role('heading', name='Where to?')).to_be_visible()
                 if page is driver:
                     page.get_by_role('button', name='CU VIP Gate').click()
-                    expect(page.get_by_label('Destination')).to_have_value('5')
+                    expect(page.get_by_role('combobox', name='Destination')).to_have_value('5')
                     page.get_by_role('button', name='CU Gate No. 2').click()
                 swap = page.get_by_role('button', name='Swap pickup and destination')
                 swap.click()
