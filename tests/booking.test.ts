@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {database,service,day} from '../rides.ts';
 function setup(){
- const db=database(':memory:'),{act}=service(db),q={a:0,b:2,day:day(1),minute:480,width:30,roles:[],gender:'Any'};
+ const db=database(':memory:'),{act}=service(db),q={a:0,b:3,day:day(1),minute:480,width:30,roles:[],gender:'Any'};
  const edit=(roles:string[]=[],women=false)=>act(1,'edit',{id:1,roles,women});
  const search=(p=2,f={})=>act(p,'search',{...q,...f});
  const request=(p=2,f={})=>act(p,'request',{...q,...f,id:1});
@@ -19,5 +19,73 @@ test('duplicate requests, accepts, withdrawals and cancellations are idempotent'
 test('blocks cancel existing seat and prevent matching in both directions',()=>{const s=setup();s.edit();s.request();s.doBooking(1,'accept');s.doBooking(2,'block');assert.equal(s.search().length,0);assert.throws(()=>s.request());assert.equal(s.act(1,'home').offers[0].seats,2)});
 test('suspension, booking pause and separate approval expiries',()=>{const s=setup();s.edit();s.request();s.act(5,'pause',{value:true});assert.throws(()=>s.doBooking(1,'accept'));s.act(5,'pause',{value:false});s.act(5,'suspend',{id:1,value:true});assert.equal(s.search().length,0);s.act(5,'suspend',{id:1,value:false});for(const col of ['driver_until','vehicle_until']){s.db.prepare('UPDATE member SET '+col+'=? WHERE id=1').run(day(-1));assert.equal(s.search().length,0);assert.throws(()=>s.doBooking(1,'accept'));s.db.prepare('UPDATE member SET '+col+'=? WHERE id=1').run(day(10))}});
 test('private cases and bookings, boarding vehicle only after acceptance',()=>{const s=setup();s.edit();s.request();s.act(2,'report',{id:1,note:'Demo report'});assert.deepEqual(s.act(3,'home').bookings,[]);assert.throws(()=>s.act(3,'cases'));assert.throws(()=>s.doBooking(3,'cancel'));assert.equal(s.act(2,'home').bookings[0].vehicle,null);s.doBooking(1,'accept');assert.match(s.act(2,'home').bookings[0].vehicle,/DEMO/);assert.equal(s.act(5,'cases').cases.length,1)});
-test('direction, intermediate pickup, timing and date',()=>{const s=setup();s.edit();assert.equal(s.search(2,{a:1,minute:495,width:0}).length,1);for(const f of [{a:2,b:0},{day:day(2)},{minute:600}])assert.equal(s.search(2,f).length,0);s.act(1,'offer',{...s.q,a:2,b:0,capacity:1});assert.equal(s.search(2,{a:2,b:0}).length,1)});
+test('direction, intermediate pickup, timing and date',()=>{const s=setup();s.edit();assert.equal(s.search(2,{a:1,minute:495,width:0}).length,1);for(const f of [{a:3,b:0},{day:day(2)},{minute:600}])assert.equal(s.search(2,f).length,0);s.act(1,'offer',{...s.q,a:3,b:0,capacity:1});assert.equal(s.search(2,{a:3,b:0}).length,1)});
 test('fictional onboarding requires moderator approval',()=>{const s=setup();s.edit();assert.equal(s.search(6).length,0);s.act(6,'onboard');assert.throws(()=>s.act(6,'verify',{id:1}));s.act(5,'verify',{id:1});assert.equal(s.search(6).length,1)});
+
+test('only named gate and public stop pairs match, in either direction',()=>{
+  const s=setup();
+  for(const gate of [3,4,5]){
+    for(const [a,b] of [[0,gate],[gate,0]]){
+      s.act(1,'offer',{...s.q,a,b,capacity:2});
+      const matches=s.search(2,{a,b});
+      assert.equal(matches.length,1);
+      assert.deepEqual([matches[0].a,matches[0].b],[a,b]);
+    }
+  }
+  for(const [a,b] of [[0,1],[3,5],[1,2],[0,99]]){
+    assert.throws(()=>s.act(1,'offer',{...s.q,a,b,capacity:1}));
+    assert.throws(()=>s.request(2,{a,b}));
+  }
+});
+test('student driver restrictions hold at offer, search, request and acceptance',()=>{
+  const s=setup();s.act(6,'onboard');s.act(5,'verify',{id:1});
+  assert.throws(()=>s.act(6,'offer',{...s.q,capacity:1,roles:['Faculty']}));
+  s.act(6,'offer',{...s.q,capacity:1});
+  assert.equal(s.search(1).length,0);assert.equal(s.search(4).length,0);
+  assert.throws(()=>s.act(1,'request',{...s.q,id:2}));
+  s.act(2,'request',{...s.q,id:2});s.doBooking(6,'accept');
+  assert.equal(s.act(6,'home').offers[0].seats,0);
+});
+test('man-only preferences use voluntary declarations and preserve accepted choices',()=>{
+  const s=setup();
+  s.act(4,'identity',{declaration:'Man'});s.act(4,'offer',{...s.q,audience:'Man',capacity:1});
+  assert.equal(s.search(3,{gender:'Man driver'}).length,0);
+  s.act(3,'identity',{declaration:'Man'});
+  s.act(3,'request',{...s.q,id:2,gender:'Man driver'});s.doBooking(4,'accept');
+  assert.throws(()=>s.act(4,'identity',{declaration:'Undisclosed'}));
+  assert.throws(()=>s.act(3,'identity',{declaration:'Undisclosed'}));
+  assert.equal(s.search(2).length,0);
+});
+test('four weekly offers are independent and roll back together if approval expires',()=>{
+  const s=setup();s.act(1,'offer',{...s.q,capacity:1,weeks:4});
+  assert.deepEqual(s.act(1,'home').offers.slice(0,4).map(r=>r.day),[22,15,8,1].map(day));
+  s.db.prepare('UPDATE member SET vehicle_until=? WHERE id=1').run(day(10));
+  assert.throws(()=>s.act(1,'offer',{...s.q,capacity:1,weeks:4}));
+  assert.equal(s.act(1,'home').offers.length,5);
+});
+test('fare snapshots are directional; three completed passengers count once, including on trip five',()=>{
+  const s=setup();s.edit();
+  assert.equal(s.search()[0].estimate,null);
+  assert.throws(()=>s.act(2,'fare',{a:0,b:3,baseline:30,discount:5}));
+  s.act(5,'fare',{a:3,b:0,baseline:30,discount:5});assert.equal(s.search()[0].estimate,null);
+  s.act(5,'fare',{a:0,b:3,baseline:30,discount:5});
+  for(let n=1;n<=6;n++){
+    s.act(1,'offer',{...s.q,capacity:3});
+    const id=n+1;
+    for(const passenger of [2,3,4]){
+      s.act(passenger,'request',{...s.q,id});
+      s.doBooking(1,'accept',s.act(passenger,'home').bookings[0].id);
+    }
+    s.db.prepare('UPDATE ride SET day=? WHERE id=?').run(day(-1),id);
+    for(const passenger of [2,3,4]){
+      const booking=s.act(passenger,'home').bookings[0];
+      assert.equal(booking.estimate,25);
+      s.doBooking(1,'complete',booking.id);s.doBooking(1,'complete',booking.id);
+    }
+    const home=s.act(1,'home'),offer=home.offers[0];
+    assert.equal(home.completedTrips,n);assert.equal(offer.ordinal,n);
+    assert.equal(offer.gross,75);
+  }
+  s.act(5,'fare',{a:0,b:3,baseline:30,discount:10});
+  assert.equal(s.act(2,'home').bookings[0].estimate,25);assert.equal(s.search()[0].estimate,20);
+});
