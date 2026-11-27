@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 310" role="img" aria-labelledby="title desc">
+<title id="title">Kharar to Gharuan campus corridor</title><desc id="desc">Schematic of three proposed stops connected in order: Kharar Bus Stand, Khanpur Chowk and Gharuan Campus Gate. This is not a navigational map.</desc>
+<defs>
+ <pattern id="grid" width="31" height="31" patternUnits="userSpaceOnUse"><path d="M0 31V0H31" fill="none" stroke="#414c61" stroke-width="1"/></pattern>
+ <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><path d="M0 0V8" stroke="#4a655f" stroke-width="2"/></pattern>
+</defs>
+<rect width="540" height="310" fill="#202c40"/>
+<rect width="540" height="310" fill="url(#grid)"/>
+<g fill="url(#hatch)"><path d="M0 0h142l-44 66H0zM325 242h108l41 68H292zM453 0h87v80l-55-19z"/></g>
+<g fill="none" stroke="#38465c" stroke-width="7" stroke-linejoin="round"><path d="M-10 142h105l52-57h105l39-46h95l32-44M-10 284l87-88h42l62-54h140l41-42h182M45-5l86 89 69 12 63 65 125 4 90 85 65 1M128 315l55-74h74l68-68h83l68-70 73-8M402 317l-51-67v-55"/></g>
+<path d="M62 240h81q8 0 14-6l64-66q5-6 14-6h69q9 0 15-6l81-81q6-6 14-6h48" stroke="#172131" stroke-width="15" fill="none"/>
+<path d="M62 240h81q8 0 14-6l64-66q5-6 14-6h69q9 0 15-6l81-81q6-6 14-6h48" stroke="#ff8b69" stroke-width="6" fill="none"/>
+<g stroke="#fff" stroke-width="3" fill="#202c40"><circle cx="62" cy="240" r="8"/><circle cx="272" cy="162" r="7"/><rect x="455" y="62" width="14" height="14" rx="2"/></g>
+<g fill="#fff" font-family="Arial,sans-serif" font-size="16" font-weight="bold"><text x="38" y="274">Kharar Bus Stand</text><text x="197" y="139">Khanpur Chowk</text><text x="485" y="46" text-anchor="end">Gharuan Campus Gate</text></g>
+</svg>

@@ -1,0 +1,58 @@
+# One-corridor pilot decision
+
+Keep the classroom demo available while the team seeks a named CU operator for a free, opt-in pilot. Proposed morning commute: Kharar Bus Stand → Khanpur Chowk → Gharuan Campus Gate, 08:00–08:30 IST. Validate the actual stopping places, directions and journey times in daylight with campus transport staff. No payment, tips, commission or fuel collection in this release.
+
+## Decisions to obtain in writing
+
+| Owner to approach | Exact question and evidence to retain |
+|---|---|
+| CU Registrar / Student Welfare | Who may operate this service, invite adults, use CU's name or marks, and recruit faculty and staff? Which administrator owns complaints and can stop the pilot? Obtain written scope, dates and accountable contact. Use the original project mark. |
+| CU transport, security and relevant road/land manager | Where may a private vehicle legally stop at each proposed landmark, in each direction? Check lighting, pedestrian access, accessible alternatives, congestion and a missed-pickup meeting point. Obtain site approval and verified staffed hours. |
+| Punjab State Transport Commissioner / competent local RTA | For a closed CU directory introducing verified adults to private drivers already making their own trips, with no fare, platform fee or compensation, does state law treat the operator as an aggregator or require a licence, permit or other conditions? Ask which current Punjab notification applies. Central aggregator guidance addresses state licensing; it does not settle this project's classification. [MoRTH 2025 guidelines](https://morth.nic.in/sites/default/files/circulars_document/MV-Aggregators-Guidelines-2025%20-%20English%20and%20Hindi.pdf) · [Punjab Transport Department](https://punjab.gov.in/government/departments/department-of-transport/) |
+| Same transport authority and each insurer, separately | If riders later contribute actual fuel costs, how do repeated trips, contribution caps, platform collection and private registration affect licensing, permits, tax and insurance? Obtain a new written determination and accounting review before designing payments. |
+| Driver, insurer and authorized CU verifier | Does this specific policy cover passenger injury and the proposed free campus arrangement? Ask separately about expense sharing. Which licence class, RC, vehicle fitness/PUC, insurance and seating checks apply, who verifies them lawfully, and how are expiry and revocation refreshed? Retain the decision, reviewer and expiry, minimize document copies. |
+| CU IT, Registrar and designated privacy lead | Can SSO verify mailbox access, a current roster attest campus role, and an authorized service attest 18+ separately? Who can grant reviewer and moderator access with MFA and remove it? Who handles correction, withdrawal, deletion and incident notification? Confirm requirements against the launch date. India's final DPDP Rules have phased commencement. [MeitY Gazette, Rule 1](https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf) |
+| CU inclusion, security and student representatives | What voluntary self-declaration, eligibility wording, accessibility, appeal and anti-harassment procedures are acceptable? Test both women's options privately. Never infer identity. |
+| Staffed duty officer and backup | Who acknowledges routine reports during stated hours, covers staff absence, handles urgent cases and authorizes a pause? Test escalation and publish actual hours. For immediate danger the app offers India's emergency number 112. Reports go to the case queue without dispatch. [Ministry of Home Affairs ERSS](https://www.mha.gov.in/emergency-response-support-system-erss) |
+
+## Data and operation
+
+| Data and purpose | Implemented access and lifecycle | Operator work before launch |
+|---|---|---|
+| Fictional name, role and verification flags; dated driver and vehicle approval | Account sees its checks. Eligible search cards show driver name and role. Expiry is checked for the ride date. Account identity and preference fields stay off public cards. | Integrate authorized sources, revocations and distinct reviewer decisions. The demo approves bundled fictional records. |
+| Stops, departure, chosen roles and voluntary declaration | Public landmarks only. Sensitive defaults and request snapshots remain server-side or in the passenger's own session. Sessions expire after eight hours. Vehicle boarding ID appears to the parties only while accepted. | Minimize retained trip details, secure device/browser caches, implement HTTPS, secure cookies, real SSO, MFA and scoped staff roles. |
+| Bookings, in-app notices, feedback, trip-linked reports, blocks and audit | Participants see their own bookings. Drivers review their requests. Moderator sees case text and audit. Free text is escaped, capped at 500 characters. No request bodies, plate IDs or case text in application logs. Blocks end active bookings together. | Provide confidential intake outside the app, define evidence access and review deadlines, secure the audit against operator tampering, monitor abuse. |
+| Local SQLite database | Demo data persists on disk until the operator removes the demo database. No automated purge, backup, restore service or real identity documents. Session hashes are stored server-side. | Agree written retention periods by purpose. Proposed trial targets: remove routine trip and notice details after 30 days; review case evidence at 90 days and retain only authorized holds. Offer authenticated access, correction and deletion; include backup expiry. |
+
+Before real use, assign the privacy lead, restrict filesystem access, encrypt storage and backups, test restoring a consistent SQLite backup into an isolated environment and record recovery time. To retire a classroom dataset, stop the process, identify its exact DB_PATH and remove that database and its SQLite sidecar files under the owner's deletion policy. Do not copy runtime data into Git. For an incident, the duty officer pauses new bookings, checks immediate safety, limits access, preserves only necessary evidence, escalates to campus security and the privacy lead, assesses notification duties and records the reopening decision. No real roster, insurance policy, campus permission or staffed contact has been verified for this demo.
+
+## Where people already get rides
+
+| Alternative | What to measure on this corridor |
+|---|---|
+| [Quick Ride](https://quickride.in/help.php) matches routes and times | Does the CU-specific roster plus mutual eligibility improve request acceptance for an 08:30 arrival? |
+| [sRide](https://sride.co/) promotes verified commute groups and corridor matching | Do passengers understand driver-role and whole-group choices and find enough eligible seats? |
+| [BlaBlaCar India](https://www.blablacar.in/) offers shared-cost trips between places | Does a fixed campus window produce repeat weekday rides? |
+| [CU transport](https://www.cuchd.in/student-services/transport-facility.php) offers university bus services | Compare actual pickup reliability, schedule fit and missed rides using opt-in feedback. |
+| Informal student groups arrange lifts in chat | Count messages and time needed to secure a seat. Ask whether people feel comfortable declining or cancelling. |
+
+These are hypotheses. The project has no measured local demand or evidence of superior safety, savings or emissions.
+
+## Two-week trial after approval
+
+Suggested owners: **Shreyansh** coordinates permissions, driver recruitment and stop inspections. **Sushant** owns access control, matching, backups and release checks. **Shiv** owns onboarding, usability interviews and daily scorekeeping. A named CU employee owns operational decisions, escalation and staffed coverage. Recruit about five approved drivers and 15–20 consenting adult passengers. Run the inbound morning window first; demonstrate the reverse direction in class.
+
+**Opt-in survey.** Ask: Which proposed stop would you use? Which weekdays and arrival window work? Would you drive, ride or either? How many spare seats could you offer? Would campus roles, a woman driver or a guaranteed women-only group affect whether you request? What made your last pickup work or fail? Make identity and preference questions optional, avoid home addresses, and collect follow-up consent separately from answers.
+
+| Daily scorecard | Definition / collection |
+|---|---|
+| Offered seats | Sum original capacities posted for the window; record late withdrawals separately. |
+| Eligible searches | Count searches returning at least one eligible offer / total searches. Use aggregate opt-in observation; demo has no search telemetry. |
+| Accepted requests | Count distinct bookings ever accepted / distinct requests. Record status transitions during trial; final status alone loses cancellations. |
+| Completed seat-trips | One passenger transported once, confirmed after arrival. Reconcile driver completion with opt-in rider feedback. |
+| Cancellations | Separate withdrawals before acceptance, cancellations after acceptance and cancelled offers. Record aggregate reasons voluntarily. |
+| Reports | Count cases, open cases and time to first human response. Keep details out of shared scorecards. |
+| Repeat riders | Count distinct riders completing trips on two or more days / distinct completed riders. |
+| Pickup reliability and fit | Count pickups within the agreed time tolerance and arrivals before 08:30; ask about missed classes and fallback transport. |
+
+Review counts daily and publish only aggregates that avoid identifying a small subgroup. Stop for a critical safety incident or missing staffed coverage. At the end, compare eligible demand with seat supply and repeat usage before recruiting another corridor.

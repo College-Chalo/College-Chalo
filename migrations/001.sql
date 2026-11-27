@@ -1,0 +1,12 @@
+CREATE TABLE member(id INTEGER PRIMARY KEY,name TEXT,role TEXT,woman INTEGER,mail INTEGER,affiliation INTEGER,adult INTEGER,driver_until TEXT,vehicle_until TEXT,vehicle TEXT,mod INTEGER DEFAULT 0,suspended INTEGER DEFAULT 0,defaults TEXT DEFAULT '{}');
+CREATE TABLE ride(id INTEGER PRIMARY KEY,driver INTEGER REFERENCES member,a INTEGER,b INTEGER,day TEXT,minute INTEGER,capacity INTEGER,roles TEXT,women INTEGER,closed INTEGER DEFAULT 0);
+CREATE TABLE booking(id INTEGER PRIMARY KEY,ride INTEGER REFERENCES ride,passenger INTEGER REFERENCES member,filters TEXT,status TEXT);
+CREATE UNIQUE INDEX active_requests ON booking(ride,passenger) WHERE status IN ('Pending','Accepted');
+CREATE TABLE session(hash TEXT PRIMARY KEY, member INTEGER REFERENCES member, expires INTEGER);
+CREATE TABLE block(actor INTEGER,other INTEGER,PRIMARY KEY(actor,other));
+CREATE TABLE notice(id INTEGER PRIMARY KEY,member INTEGER,message TEXT);
+CREATE TABLE incident(id INTEGER PRIMARY KEY,booking INTEGER REFERENCES booking,actor INTEGER,subject INTEGER,kind TEXT,note TEXT,resolved INTEGER DEFAULT 0);
+CREATE TABLE audit(id INTEGER PRIMARY KEY,at TEXT DEFAULT CURRENT_TIMESTAMP,actor INTEGER,action TEXT,object INTEGER);
+CREATE TABLE setting(id INTEGER PRIMARY KEY,paused INTEGER);
+INSERT INTO setting VALUES(1,0);
+PRAGMA user_version=1;

@@ -1,0 +1,1 @@
+{"name":"college-chalo","version":"1.0.0","private":true,"type":"module","engines":{"node":">=24"},"scripts":{"start":"node --env-file-if-exists=.env server.ts","test":"node --test tests/*.test.ts","build":"node --check server.ts && node --check rides.ts && node --check static/app.js && node --check static/en.js"}}
