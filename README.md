@@ -2,11 +2,21 @@
 
 College - Chalo connects CU day scholars with students, faculty and staff already driving to campus. Members book a seat between a listed public stop and a named campus gate. The current release is a free, local classroom demo. Two independent sessions share one transactional database. All identities, verification records and boarding details are fictional. Stops and journey times are proposed.
 
+## Start a classroom demo
+
+| Try this | Use this fictional profile |
+|---|---|
+| Offer seats, edit eligibility and record boarding | Meera · Faculty |
+| Find a ride, request a seat and cancel | Simran · Student |
+| Manage stops, verify fares and review reports | Noor · Moderator |
+
 ## Run on Linux
 
-Install Node.js 24. From the project directory run:
+With Node.js 24 installed and access to the private repository, run:
 
 ```sh
+git clone https://github.com/SushantVerma7969/College-Chalo.git
+cd College-Chalo
 npm start
 ```
 
@@ -29,8 +39,8 @@ Account → Switch demo account changes only that browser session. Ordinary tabs
 
 ## How the app works
 
-- Choose CU Gate No. 2, CU Gate No. 3 or CU VIP Gate on the interactive schematic. Kharar Bus Stand and Khanpur Chowk are sample public stops. Swap the endpoints for the return journey. Matching requires the exact gate, direction, valid stop order and pickup window. Each leg takes a simulated 15 minutes. A booking occupies one seat for the entire offer.
-- Student drivers carry students only. Faculty and staff drivers may choose any subset of the three roles. Passengers separately choose which driver roles they accept. Clearing all roles admits all three. Account defaults prefill future trips. Each request stores its route and preferences. A woman can request a woman driver on a mixed ride or require an expressly women-only offer. Members may self-declare Woman or Man, or stay undisclosed. A driver can restrict passengers by declaration, and a passenger can choose a woman or man driver. Unrestricted rides accept undisclosed members.
+- Choose CU Gate No. 2, CU Gate No. 3 or CU VIP Gate on the interactive schematic. Kharar Bus Stand and Khanpur Chowk are sample public stops. Swap the endpoints for the return journey. Matching requires the exact gate, direction, valid stop order and pickup window. The original example uses two simulated 15-minute legs. Additional public stops use their moderator-entered duration and match directly to a selected gate. A booking occupies one seat for the entire offer.
+- Student drivers carry students only. Faculty and staff drivers may choose any subset of the three roles. Passengers separately choose which driver roles they accept. Clearing a role filter selects all roles permitted for that driver. Account defaults prefill future trips. Each request stores its route and preferences. A woman can request a woman driver on a mixed ride or require an expressly women-only offer. Members may self-declare Woman or Man, or stay undisclosed. A driver can restrict passengers by declaration, and a passenger can choose a woman or man driver. Unrestricted rides accept undisclosed members.
 - Search, request and acceptance use the same eligibility function. Edits invalidate incompatible pending requests and reject changes that break an accepted booking. Confirmed bookings determine capacity inside a SQLite write transaction. A partial unique index allows one active request per person and offer.
 - My trips handles declines, withdrawals, cancellations, completed trips, private feedback and trip-linked reports. Drivers can mark a booking completed after scheduled arrival. Blocks cancel active bookings together and prevent future matching in either direction. Feedback, reports and the moderation audit are restricted to the classroom moderator. Pause and suspension stop new matches while leaving view/cancel available.
 - Account displays persistent in-app notifications. Email, push, real verification, payments, location collection and emergency dispatch are absent. The 112 link opens the device dialler. Configure a staffed campus contact and hours together for a live pilot.
@@ -38,11 +48,27 @@ Account → Switch demo account changes only that browser session. Ordinary tabs
 
 ## Gates, fares and trip accounting
 
-- The map is a schematic selector. Stops come from `static/routes.js`. There is no arbitrary-address booking, live GPS or verified street-navigation data. A weekly offer publishes one independent ride on the same weekday for four weeks, subject to driver and vehicle approval covering every date.
+- The map is a schematic selector. Gates have stable IDs. Noor can add public stops, record their estimated campus travel time, and close or reopen them under **Moderation**. Closing a stop prevents new matches. Existing passengers keep their trip details and cancellation options. There is no arbitrary-address booking, live GPS or verified street-navigation data. Drivers can publish one ride or select multiple weekdays across four weeks. Each occurrence can be cancelled separately. The entire series is validated before saving. Account → My weekly commute saves days and pickup time for the next default search. Explicit search settings take precedence.
 - Demo fares are always ₹0. Sign in as **Noor → Moderation → One-way fare reference** to enter a checked baseline for one stop, gate and direction. The default discount is ₹5, configurable up to ₹10. A missing baseline shows **Reference fare pending**. Reverse and intermediate journeys have separate references.
 - Example only: enter ₹30 with a ₹5 discount and the passenger sees an estimate of ₹25. Requests snapshot their estimate. Later baseline updates affect future requests.
 - Use **My trips → Mark completed after arrival** for passengers who actually travelled. The first completion creates one numbered driver journey. Additional passengers and retries keep that number. Empty and fully cancelled rides do not count. Three completed ₹25 seats on trip five show ₹75 estimated driver share and ₹0 platform fee. From trip six the fee is undecided; no payout or fee is collected.
 - Existing databases migrate automatically. The old generic gate retains its historical label. Drivers should cancel active legacy offers and publish replacements for a named gate. Historical bookings keep their statuses; existing requests do not gain a retroactive fare. For a fresh classroom presentation choose a new DB_PATH.
+
+## Pickup and the five-minute wait
+
+1. **My trips** shows the next journey first. An accepted booking displays the pickup, gate, time, other participant and boarding vehicle. Open trip screens check for booking changes approximately every ten seconds; manual refresh also works.
+2. At the pickup, the driver selects **I’ve arrived at pickup** for the relevant booking. Arrival is available from 15 minutes before pickup until two hours after it. The passenger sees the recorded arrival. The suggested five-minute wait starts at the later of actual driver arrival and scheduled pickup.
+3. Select **Passenger boarded** when the passenger joins. If they are absent after the wait, the driver may manually select and confirm **Mark no-show**. The timer never cancels a seat or charges anyone. A no-show releases that seat and does not increment the completed-trip count. An already boarded passenger cannot be marked absent.
+4. Confirm completion after scheduled arrival. Overlap checks cover driver offers and accepted passenger journeys on the same day, including a member switching roles. Pending requests are checked again at acceptance. Back-to-back trips are allowed.
+
+## Demo versus live operation
+
+| Area | In this release | Needed from the team for a live pilot |
+|---|---|---|
+| Members | Fictional adult profiles and demo moderation | CU-approved affiliation, eligibility and driver verification |
+| Pickup | Three CU gate choices, managed public stops and scheduled times | Confirmed landmark, road side, gate, permitted stopping point and timetable |
+| Pricing | Free demo and directional estimates with verification date | Confirmed local one-way fares, pricing approval and insurance review |
+| Support | Participant updates, no-show handling and private reporting | A staffed campus contact, hours and escalation owner |
 
 ## Before a live pilot
 

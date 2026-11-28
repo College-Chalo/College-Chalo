@@ -19,13 +19,14 @@ test('duplicate requests, accepts, withdrawals and cancellations are idempotent'
 test('blocks cancel existing seat and prevent matching in both directions',()=>{const s=setup();s.edit();s.request();s.doBooking(1,'accept');s.doBooking(2,'block');assert.equal(s.search().length,0);assert.throws(()=>s.request());assert.equal(s.act(1,'home').offers[0].seats,2)});
 test('suspension, booking pause and separate approval expiries',()=>{const s=setup();s.edit();s.request();s.act(5,'pause',{value:true});assert.throws(()=>s.doBooking(1,'accept'));s.act(5,'pause',{value:false});s.act(5,'suspend',{id:1,value:true});assert.equal(s.search().length,0);s.act(5,'suspend',{id:1,value:false});for(const col of ['driver_until','vehicle_until']){s.db.prepare('UPDATE member SET '+col+'=? WHERE id=1').run(day(-1));assert.equal(s.search().length,0);assert.throws(()=>s.doBooking(1,'accept'));s.db.prepare('UPDATE member SET '+col+'=? WHERE id=1').run(day(10))}});
 test('private cases and bookings, boarding vehicle only after acceptance',()=>{const s=setup();s.edit();s.request();s.act(2,'report',{id:1,note:'Demo report'});assert.deepEqual(s.act(3,'home').bookings,[]);assert.throws(()=>s.act(3,'cases'));assert.throws(()=>s.doBooking(3,'cancel'));assert.equal(s.act(2,'home').bookings[0].vehicle,null);s.doBooking(1,'accept');assert.match(s.act(2,'home').bookings[0].vehicle,/DEMO/);assert.equal(s.act(5,'cases').cases.length,1)});
-test('direction, intermediate pickup, timing and date',()=>{const s=setup();s.edit();assert.equal(s.search(2,{a:1,minute:495,width:0}).length,1);for(const f of [{a:3,b:0},{day:day(2)},{minute:600}])assert.equal(s.search(2,f).length,0);s.act(1,'offer',{...s.q,a:3,b:0,capacity:1});assert.equal(s.search(2,{a:3,b:0}).length,1)});
+test('direction, intermediate pickup, timing and date',()=>{const s=setup();s.edit();assert.equal(s.search(2,{a:1,minute:495,width:0}).length,1);for(const f of [{a:3,b:0},{day:day(2)},{minute:600}])assert.equal(s.search(2,f).length,0);s.act(1,'close',{id:1});s.act(1,'offer',{...s.q,a:3,b:0,capacity:1});assert.equal(s.search(2,{a:3,b:0}).length,1)});
 test('fictional onboarding requires moderator approval',()=>{const s=setup();s.edit();assert.equal(s.search(6).length,0);s.act(6,'onboard');assert.throws(()=>s.act(6,'verify',{id:1}));s.act(5,'verify',{id:1});assert.equal(s.search(6).length,1)});
 
 test('only named gate and public stop pairs match, in either direction',()=>{
   const s=setup();
   for(const gate of [3,4,5]){
     for(const [a,b] of [[0,gate],[gate,0]]){
+      for(const offer of s.act(1,'home').offers)s.act(1,'close',{id:offer.id});
       s.act(1,'offer',{...s.q,a,b,capacity:2});
       const matches=s.search(2,{a,b});
       assert.equal(matches.length,1);
@@ -57,7 +58,7 @@ test('man-only preferences use voluntary declarations and preserve accepted choi
   assert.equal(s.search(2).length,0);
 });
 test('four weekly offers are independent and roll back together if approval expires',()=>{
-  const s=setup();s.act(1,'offer',{...s.q,capacity:1,weeks:4});
+  const s=setup();s.act(1,'close',{id:1});s.act(1,'offer',{...s.q,capacity:1,weeks:4});
   assert.deepEqual(s.act(1,'home').offers.slice(0,4).map(r=>r.day),[22,15,8,1].map(day));
   s.db.prepare('UPDATE member SET vehicle_until=? WHERE id=1').run(day(10));
   assert.throws(()=>s.act(1,'offer',{...s.q,capacity:1,weeks:4}));
@@ -70,7 +71,7 @@ test('fare snapshots are directional; three completed passengers count once, inc
   s.act(5,'fare',{a:3,b:0,baseline:30,discount:5});assert.equal(s.search()[0].estimate,null);
   s.act(5,'fare',{a:0,b:3,baseline:30,discount:5});
   for(let n=1;n<=6;n++){
-    s.act(1,'offer',{...s.q,capacity:3});
+    s.act(1,'offer',{...s.q,minute:510,capacity:3});
     const id=n+1;
     for(const passenger of [2,3,4]){
       s.act(passenger,'request',{...s.q,id});
@@ -88,4 +89,60 @@ test('fare snapshots are directional; three completed passengers count once, inc
   }
   s.act(5,'fare',{a:0,b:3,baseline:30,discount:10});
   assert.equal(s.act(2,'home').bookings[0].estimate,25);assert.equal(s.search()[0].estimate,20);
+});
+
+test('overlapping commitments are rechecked on accept; touching journeys can proceed',()=>{
+  const s=setup();s.edit();s.request();
+  s.act(4,'offer',{...s.q,minute:490,capacity:1});
+  s.act(2,'request',{...s.q,id:2});
+  s.doBooking(1,'accept',1);
+  assert.throws(()=>s.doBooking(4,'accept',2));
+  assert.throws(()=>s.act(1,'offer',{...s.q,minute:509,capacity:1}));
+  s.act(1,'offer',{...s.q,minute:510,capacity:1});
+  s.doBooking(2,'cancel',1);s.doBooking(4,'accept',2);
+});
+test('five-minute timer only enables a manual driver decision and can survive retries',t=>{
+  const s=setup();s.edit();s.request();s.doBooking(1,'accept');
+  const scheduled=Date.parse(s.q.day+'T08:00:00+05:30');
+  t.mock.timers.enable({apis:['Date'],now:scheduled-60000});
+  assert.throws(()=>s.doBooking(2,'arrive'));
+  s.doBooking(1,'arrive');const at=s.act(2,'home').bookings[0].arrived;
+  t.mock.timers.tick(299999);s.doBooking(1,'arrive');
+  assert.equal(s.act(2,'home').bookings[0].arrived,at);
+  assert.throws(()=>s.doBooking(1,'no-show'));
+  t.mock.timers.tick(60001);
+  assert.equal(s.act(2,'home').bookings[0].status,'Accepted');
+  s.doBooking(1,'no-show');s.doBooking(1,'no-show');
+  assert.equal(s.act(2,'home').bookings[0].status,'No-show');
+  assert.equal(s.act(1,'home').completedTrips,0);
+  assert.equal(s.act(1,'home').offers[0].seats,2);
+});
+test('boarded passenger cannot be marked absent',t=>{
+  const s=setup();s.edit();s.request();s.doBooking(1,'accept');
+  t.mock.timers.enable({apis:['Date'],now:Date.parse(s.q.day+'T08:00:00+05:30')});
+  assert.throws(()=>s.doBooking(1,'board'));s.doBooking(1,'arrive');s.doBooking(1,'board');
+  t.mock.timers.tick(300000);assert.throws(()=>s.doBooking(1,'no-show'));
+  assert.ok(s.act(2,'home').bookings[0].boarded);
+});
+test('weekday series support individual cancellation and saved commute defaults',()=>{
+  const s=setup(),days=[1,3,5];s.act(2,'commute',{days,minute:540});
+  assert.deepEqual(s.act(2,'home').commute,{days,minute:540});
+  s.act(4,'offer',{...s.q,days,weeks:4,capacity:1});
+  const offers=s.act(4,'home').offers;assert.equal(offers.length,12);
+  assert.ok(offers.every(o=>days.includes(new Date(o.day+'T00:00Z').getUTCDay())));
+  s.act(4,'close',{id:offers[0].id});assert.equal(s.act(4,'home').offers.filter(r=>!r.closed).length,11);
+});
+test('moderated stop lifecycle preserves accepted trips and fare verification dates',()=>{
+  const s=setup();
+  assert.throws(()=>s.act(2,'add-stop',{name:'Test market',minutes:25}));
+  s.act(5,'add-stop',{name:'Test market',minutes:25});
+  s.act(5,'fare',{a:6,b:4,baseline:30,discount:5});
+  assert.equal(s.act(5,'cases').fares[0].verified,day());
+  s.act(4,'offer',{...s.q,a:6,b:4,capacity:2});
+  assert.equal(s.search(2,{a:6,b:4}).length,1);
+  s.act(2,'request',{...s.q,id:2,a:6,b:4});s.doBooking(4,'accept');
+  s.act(5,'stop-state',{id:6,value:false});
+  assert.throws(()=>s.act(3,'request',{...s.q,id:2,a:6,b:4}));
+  assert.equal(s.act(2,'home').stops[6],'Test market');s.doBooking(2,'cancel');
+  s.act(5,'stop-state',{id:6,value:true});assert.equal(s.search(2,{a:6,b:4}).length,1);
 });

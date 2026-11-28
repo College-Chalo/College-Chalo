@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {database,service,check} from './rides.ts';
 const demo=(process.env.APP_ENV??'demo')==='demo'&&process.env.NODE_ENV!=='production';
 const db=database(process.env.DB_PATH||'data/college.sqlite',demo);
-const {act}=service(db);
+const {act,pickups}=service(db);
 const port=Number(process.env.PORT||3030);
 const host='127.0.0.1';
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
@@ -26,6 +26,7 @@ createServer(async(req,res)=>{
       res.end(await readFile(new URL('./static/'+file,import.meta.url)));return;
     }
     if(!demo){send(403,{error:'Classroom sign-in is disabled.'});return}
+    if(req.method==='GET'&&path==='/api/stops'){send(200,pickups());return}
     if(req.method==='GET'&&path==='/api/accounts'){
       send(200,db.prepare('SELECT id,name,role,mod FROM member ORDER BY id').all());return;
     }

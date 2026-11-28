@@ -10,3 +10,13 @@ export function minutesBetween(a, b) {
   // Demo timetable, not live road travel time. Gates branch at campus.
   return 15 * Math.abs(Math.min(2, a) - Math.min(2, b));
 }
+
+export function scheduledDates(start, weeks, days) {
+  const dates = [];
+  const first = Date.parse(start + 'T00:00:00Z');
+  for (let offset = 0; offset < weeks * 7; offset++) {
+    const date = new Date(first + offset * 86400000);
+    if (days.includes(date.getUTCDay())) dates.push(date.toISOString().slice(0, 10));
+  }
+  return dates;
+}
