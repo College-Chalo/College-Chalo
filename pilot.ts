@@ -3,6 +3,7 @@ import {spawn} from 'node:child_process';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {DatabaseSync} from 'node:sqlite';
+import {drivingReviews} from './driving.ts';
 import {roles,check} from './domain.ts';
 
 export function pilotService(db:DatabaseSync){
@@ -24,6 +25,7 @@ export function pilotService(db:DatabaseSync){
       role TEXT NOT NULL CHECK(role IN ('Student','Faculty','Staff')),status TEXT NOT NULL DEFAULT 'Pending',
       requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,reviewer INTEGER REFERENCES pilot_identity(member),decided_at TEXT);
     CREATE UNIQUE INDEX IF NOT EXISTS pending_role ON role_request(member) WHERE status='Pending';`);
+  const driving=drivingReviews(db);
   const digest=(code:string)=>createHash('sha256').update(code).digest('hex');
   function transaction<T>(fn:()=>T){
     db.exec('BEGIN IMMEDIATE');
@@ -68,7 +70,7 @@ export function pilotService(db:DatabaseSync){
     const user=identity(id);
     check(user&&!user.suspended,'Access unavailable.');
     const reviewer=reviewers.has(String(user.email));
-    if(op==='pilot-status')return {email:user.email,role:user.role,approved:!!user.affiliation,reviewer,
+    if(op==='pilot-status')return {email:user.email,role:user.role,approved:!!user.affiliation,reviewer,driving:user.affiliation?driving.status(id):null,
       latest:db.prepare('SELECT role,status,decided_at FROM role_request WHERE member=? ORDER BY id DESC LIMIT 1').get(id)};
     if(op==='pilot-request-role'){
       check(!user.affiliation&&roles.includes(v.role),'Choose a valid role before approval.');
@@ -77,7 +79,10 @@ export function pilotService(db:DatabaseSync){
         AND NOT EXISTS(SELECT 1 FROM role_request WHERE member=? AND status='Pending')`).run(v.role,id,id);
       check(inserted.changes,'Check your existing role request.');return {};
     }
+    if(op==='pilot-request-driving')return transaction(()=>driving.request(id,v));
     check(reviewer,'Access unavailable.');
+    if(op==='pilot-driving-queue')return driving.queue(id);
+    if(op==='pilot-decide-driving')return transaction(()=>driving.decide(id,v));
     if(op==='pilot-queue')return db.prepare(`SELECT r.id,r.role,i.email,r.requested_at FROM role_request r JOIN pilot_identity i
       ON i.member=r.member WHERE r.status='Pending' AND r.member<>? ORDER BY r.id`).all(id);
     check(op==='pilot-decide'&&['Approved','Rejected'].includes(v.decision));

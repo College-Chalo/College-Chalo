@@ -70,8 +70,26 @@ PILOT_TEST_MAILBOX=data/test-mailbox npm start
 1. Open **http://127.0.0.1:3030**. Enter `rider@campus.test` and select **Send sign-in code**. Copy the code from the matching local message into the same form. Each code lasts ten minutes and works once. After one minute, sending again replaces the previous code.
 2. The member page shows the verified mailbox. Request **Student**. While the request is pending, the ride API denies access.
 3. In a private window sign in as `review@campus.test` using its own message. The reviewer sees the pending request. After checking the campus role and adult eligibility against authorized records, tick the confirmation and approve, or reject. Reviewers cannot decide their own requests. Each decision retains the request, reviewing member and UTC timestamp in SQLite.
-4. In the rider's window select **Refresh status**, then **Open rides**. A rejected member sees the decision and can submit a new request. Role approval grants passenger eligibility. A driver still needs independent dated driver and vehicle approvals in their member record. This release does not provide a pilot driver-verification workflow or seed a ride. The booking integration test uses independently approved driver fixtures.
+4. In the rider's window select **Refresh status**, then **Open rides**. A rejected member sees the decision and can submit a new request. Role approval grants passenger eligibility. A driver still needs independent dated driver and vehicle approvals in their member record. The pilot starts without seeded rides. Follow the driving checks below to publish the first offer.
 
 For hosted delivery, configure an HTTPS reverse proxy to the loopback server, set `APP_ENV=pilot`, `NODE_ENV=production`, `PILOT_ORIGIN=https://your-pilot-host`, and use `PILOT_SENDMAIL=/usr/sbin/sendmail` with an operator-configured mail relay **in place of** the test mailbox. Set `PILOT_EMAIL_DOMAINS` to a comma-separated list of exact CU-approved domains and `PILOT_REVIEWERS` to individually designated addresses in those domains. Restart after configuration changes. No CU domain, reviewer or mail relay is preconfigured. Mailbox ownership alone confers no campus role.
 
 Use a dedicated pilot hostname and database. The server refuses to open a classroom database in pilot mode or a pilot database in classroom mode. It stores code and session digests. Hosted sessions use secure, HTTP-only cookies. Keep development mailbox files local and remove them after the walkthrough. The public static demo continues to use fictional profiles and browser storage.
+
+## Driver and vehicle checks
+
+Use the same private pilot and reviewer configuration as above. Before starting the server, set both evidence instructions for the walkthrough:
+
+```sh
+export PILOT_DRIVER_EVIDENCE="Compare the fictional driver record and its expiry."
+export PILOT_VEHICLE_EVIDENCE="Match the fictional boarding identifier and check the vehicle record expiry."
+```
+
+1. As a role-approved member, open **Your verification → Driving approvals**. Request driver review. Enter a recognizable fictional vehicle identifier such as **DEMO blue 42** and request vehicle review. The member can continue booking rides as a passenger.
+2. Sign in as the designated reviewer in a separate session and refresh. Under **Driver and vehicle reviews**, check each request against the instructions shown. For an approval, confirm the evidence and enter the last valid calendar day in India. For a rejection, choose **Reject**. The server records the decision, reviewer, UTC timestamp, instructions used and any expiry against that specific request. The member can refresh to see both results.
+3. Once both checks are current, open rides and offer one journey or a weekly series. Every occurrence must fit both validity periods, including the expiry day. A series with an invalid occurrence is rejected in full.
+4. Submit another request to renew. An existing approval remains valid through its recorded date during a renewal or after a rejected renewal. Changing the vehicle clears its approval immediately and replaces any pending request for the old identifier. Close today's and future open offers and resolve any outstanding bookings before switching, so passengers keep the vehicle they agreed to.
+
+The pilot stores instructions and reviewer attestations. Evidence is checked outside the app. An unset instruction disables new requests of that kind. Each new request takes a snapshot of the current instructions.
+
+**Decisions for the CU operator.** Confirm the evidence and acceptable sources for each check, who may review it, how to identify a vehicle to passengers, how to choose expiry dates and handle renewals, and how to retain and delete review records. Define the process for urgent suspension, revocation and notifying affected passengers before admitting real drivers.

@@ -10,6 +10,7 @@ import {database,day} from '../rides.ts';
 test('pilot mailbox sign-in, separate role review and approved booking',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'college-pilot-')),mailbox=join(dir,'mail'),path=join(dir,'pilot.sqlite');
   const worker=spawn(process.execPath,['server.ts'],{env:{...process.env,APP_ENV:'pilot',NODE_ENV:'test',PORT:'31185',DB_PATH:path,
+    PILOT_DRIVER_EVIDENCE:'Inspect fictional driver record',PILOT_VEHICLE_EVIDENCE:'Match fictional vehicle record',
     PILOT_EMAIL_DOMAINS:'campus.test',PILOT_REVIEWERS:'review@campus.test',PILOT_TEST_MAILBOX:mailbox},stdio:['ignore','pipe','inherit']});
   t.after(async()=>{if(worker.exitCode===null){const end=once(worker,'exit');worker.kill();await end}rmSync(dir,{recursive:true,force:true})});
   await Promise.race([once(worker.stdout,'data'),once(worker,'exit').then(()=>{throw Error('Startup failed')})]);
@@ -39,6 +40,7 @@ test('pilot mailbox sign-in, separate role review and approved booking',async t=
   const rider=await login('rider@campus.test'),driver=await login('driver@campus.test'),reviewer=await login('review@campus.test');
   const trip={a:0,b:3,day:day(1),minute:480,capacity:2,width:0,gender:'Any',roles:[]};
   for(const op of ['request','offer','home'])assert.equal((await call(op,trip,rider)).status,403);
+  assert.equal((await call('pilot-request-driving',{kind:'Driver'},rider)).status,403);
   for(const [cookie,role] of [[rider,'Student'],[driver,'Faculty'],[reviewer,'Staff']]){
     assert.equal((await call('pilot-request-role',{role},cookie)).status,200);
   }
@@ -60,8 +62,27 @@ test('pilot mailbox sign-in, separate role review and approved booking',async t=
   assert.equal((await call('pilot-request-role',{role:'Faculty'},rider)).ok,false);
   assert.equal((await call('verify',{id:1},reviewer)).status,403);
   assert.equal((await call('offer',trip,driver)).ok,false);
-  // Test fixture represents separately completed driver and vehicle checks.
-  db.prepare("UPDATE member SET driver_until=?,vehicle_until=?,vehicle='Test car' WHERE id=(SELECT member FROM pilot_identity WHERE email=?)").run(day(2),day(2),'driver@campus.test');
+  const requestCheck=(kind:string,cookie=driver,vehicle='DEMO blue 42')=>call('pilot-request-driving',{kind,vehicle},cookie);
+  const pending=async()=>await (await call('pilot-driving-queue',{},reviewer)).json();
+  const decideCheck=(id:number,decision:string,expires=day(1),cookie=reviewer)=>call('pilot-decide-driving',{id,decision,expires,confirmed:true},cookie);
+  assert.ok((await requestCheck('Driver',rider)).ok); // passenger remains eligible below
+  assert.ok((await requestCheck('Driver')).ok);
+  assert.ok((await requestCheck('Vehicle')).ok);
+  const checks=(await pending()).filter(row=>row.email==='driver@campus.test');
+  const driverCheck=checks.find(row=>row.kind==='Driver'),vehicleCheck=checks.find(row=>row.kind==='Vehicle');
+  assert.equal((await decideCheck(driverCheck.id,'Approved',day(8),rider)).status,403);
+  assert.ok((await decideCheck(driverCheck.id,'Approved',day(8))).ok);
+  assert.equal((await call('offer',trip,driver)).ok,false);
+  assert.ok((await decideCheck(vehicleCheck.id,'Rejected')).ok);
+  assert.equal((await call('offer',trip,driver)).ok,false);
+  assert.ok((await requestCheck('Vehicle')).ok);
+  const retry=(await pending()).find(row=>row.kind==='Vehicle');
+  assert.equal((await decideCheck(retry.id,'Approved',day(-1))).ok,false);
+  assert.ok((await decideCheck(retry.id,'Approved')).ok);
+  assert.equal((await decideCheck(retry.id,'Rejected')).ok,false);
+  assert.equal((await call('offer',{...trip,day:day(2)},driver)).ok,false);
+  assert.equal((await call('offer',{...trip,weeks:2},driver)).ok,false);
+  assert.equal(db.prepare('SELECT count(*) n FROM ride').get().n,0);
   assert.equal((await call('offer',{...trip,roles:['Faculty']},driver)).ok,true);
   assert.equal((await call('request',{...trip,id:1,role:'Faculty',affiliation:1},rider)).ok,false);
   assert.equal((await call('edit',{id:1,roles:[]},driver)).ok,true);
@@ -69,4 +90,19 @@ test('pilot mailbox sign-in, separate role review and approved booking',async t=
   assert.equal((await call('accept',{id:1},driver)).ok,true);
   const state=await (await call('home',{},rider)).json();
   assert.equal(state.user.role,'Student');assert.equal(state.bookings[0].status,'Accepted');
+  assert.equal(state.bookings[0].vehicle,'DEMO blue 42');
+  assert.equal((await requestCheck('Vehicle',driver,'DEMO green 7')).ok,false);
+  assert.ok((await call('close',{id:1},driver)).ok);
+  assert.ok((await requestCheck('Vehicle',driver,'DEMO green 7')).ok);
+  assert.equal((await call('offer',trip,driver)).ok,false);
+  const replaced=(await pending()).find(row=>row.vehicle==='DEMO green 7');
+  assert.ok((await requestCheck('Vehicle',driver,'DEMO white 8')).ok);
+  assert.equal((await decideCheck(replaced.id,'Approved')).ok,false);
+  const replacement=(await pending()).find(row=>row.vehicle==='DEMO white 8');
+  assert.ok((await decideCheck(replacement.id,'Approved',day(15))).ok);
+  assert.equal((await call('offer',{...trip,day:day(9)},driver)).ok,false); // driver expires first
+  assert.ok((await call('offer',{...trip,weeks:2},driver)).ok);
+  const records=db.prepare("SELECT status,reviewed_at,expires,instructions FROM driving_review WHERE reviewer=(SELECT member FROM pilot_identity WHERE email=?)").all('review@campus.test');
+  assert.equal(records.length,4);assert.ok(records.every(row=>row.reviewed_at&&row.instructions));
+  assert.ok(records.some(row=>row.status==='Rejected'&&row.expires===null));
 });
