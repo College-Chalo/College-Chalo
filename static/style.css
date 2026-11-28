@@ -46,6 +46,7 @@ button{cursor:pointer;border:1px solid var(--line);border-radius:12px;min-height
 button:hover{background:#f4f6fa;border-color:#adb7c9}
 button.primary{background:var(--action);border-color:var(--action);color:white;min-height:48px}
 button.primary:hover{background:#30405e}
+button:disabled,button.primary:disabled{cursor:default;background:var(--surface);border-color:var(--line);color:var(--muted)}
 .planner-form>button.primary{width:100%;margin-top:12px;display:flex;justify-content:space-between;align-items:center;padding:12px 18px}
 .cta-arrow{display:none}.planner-form>button.primary .cta-arrow{display:inline;font-size:1.25rem;color:var(--accent)}
 :focus-visible{outline:3px solid #265ba9;outline-offset:3px}
@@ -70,6 +71,8 @@ legend{padding:0 5px}
 .checks,.actions,nav{display:flex;gap:8px;flex-wrap:wrap}
 .checks label,.tick{display:inline-flex;align-items:center;gap:5px;min-height:44px}
 input[type=checkbox]{width:18px;height:18px;accent-color:var(--action)}
+.women-only-filter{display:flex;align-items:center;gap:7px;min-height:44px;margin-top:8px}
+.vehicle-fields{margin-block:12px}
 details{margin:10px 0}
 summary{cursor:pointer;font-weight:650;padding:10px 0;min-height:44px;font-size:.93rem}
 .panel,article{background:white;padding:20px;border:1px solid var(--line);border-radius:16px;margin:14px 0}
@@ -91,6 +94,12 @@ main>.panel,#app>.panel,#app>article,#app>form{max-width:780px}
 .itinerary div:first-child:after{content:'';position:absolute;left:67px;top:50%;height:100%;border-left:1px solid var(--ink)}
 .driver{border-top:1px solid var(--line);padding-top:14px}
 .conditions{font-size:.87rem}
+.passenger-seats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,112px),1fr));gap:8px;list-style:none;padding:0;margin:12px 0}
+.seat{padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:#f0f1f3;color:#333c4c;font-size:.86rem}
+.seat small{display:block;color:inherit;font-size:.78rem}
+.seat-female{background:#fae3f0;border-color:#e9a9cc;color:#713156}
+.seat-male{background:#e3edfc;border-color:#abc7f0;color:#223e70}
+.seat-undisclosed{background:#f8efdc;border-color:#e6d3aa;color:#58421c}
 .navrow{margin:-9px 0 19px;border-bottom:1px solid var(--line);padding-bottom:10px}
 nav{gap:3px}
 nav button{border-color:transparent;border-radius:9px;font-size:.93rem}

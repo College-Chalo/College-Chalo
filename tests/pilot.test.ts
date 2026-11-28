@@ -41,7 +41,7 @@ test('pilot mailbox sign-in, separate role review and approved booking',async t=
   const trip={a:0,b:3,day:day(1),minute:480,capacity:2,width:0,gender:'Any',roles:[]};
   for(const op of ['request','offer','home'])assert.equal((await call(op,trip,rider)).status,403);
   assert.equal((await call('pilot-request-driving',{kind:'Driver'},rider)).status,403);
-  for(const [cookie,role] of [[rider,'Student'],[driver,'Faculty'],[reviewer,'Staff']]){
+  for(const [cookie,role] of [[rider,'Student'],[driver,'Student'],[reviewer,'Staff']]){
     assert.equal((await call('pilot-request-role',{role},cookie)).status,200);
   }
   assert.equal((await call('pilot-queue',{},rider)).status,403);
@@ -59,6 +59,10 @@ test('pilot mailbox sign-in, separate role review and approved booking',async t=
   const decisions=db.prepare("SELECT r.status,r.decided_at,i.email FROM role_request r JOIN pilot_identity i ON i.member=r.reviewer").all();
   assert.equal(decisions.length,3);
   assert.ok(decisions.every(row=>row.email==='review@campus.test'&&row.decided_at));
+  const outsider=await login('faculty@campus.test');
+  assert.ok((await call('pilot-request-role',{role:'Faculty'},outsider)).ok);
+  const [facultyRequest]=await (await call('pilot-queue',{},reviewer)).json();
+  assert.ok((await decide(facultyRequest.id,'Approved')).ok);
   assert.equal((await call('pilot-request-role',{role:'Faculty'},rider)).ok,false);
   assert.equal((await call('verify',{id:1},reviewer)).status,403);
   assert.equal((await call('offer',trip,driver)).ok,false);
@@ -83,9 +87,15 @@ test('pilot mailbox sign-in, separate role review and approved booking',async t=
   assert.equal((await call('offer',{...trip,day:day(2)},driver)).ok,false);
   assert.equal((await call('offer',{...trip,weeks:2},driver)).ok,false);
   assert.equal(db.prepare('SELECT count(*) n FROM ride').get().n,0);
-  assert.equal((await call('offer',{...trip,roles:['Faculty']},driver)).ok,true);
-  assert.equal((await call('request',{...trip,id:1,role:'Faculty',affiliation:1},rider)).ok,false);
+  assert.equal((await call('offer',{...trip,roles:['Faculty']},driver)).ok,false);
+  assert.equal((await call('offer',{...trip,vehicleType:'Car'},driver)).ok,true);
   assert.equal((await call('edit',{id:1,roles:[]},driver)).ok,true);
+  assert.deepEqual(await (await call('search',trip,outsider)).json(),[]);
+  assert.equal((await call('request',{...trip,id:1,role:'Student',affiliation:1},outsider)).ok,false);
+  const [offer]=await (await call('search',trip,rider)).json();
+  assert.equal(offer.vehicleType,'Car');
+  assert.equal(offer.driverGender,'Undisclosed');
+  assert.deepEqual(offer.seatGenders,[null,null]);
   assert.equal((await call('request',{...trip,id:1},rider)).ok,true);
   assert.equal((await call('accept',{id:1},driver)).ok,true);
   const state=await (await call('home',{},rider)).json();

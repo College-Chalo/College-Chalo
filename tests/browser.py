@@ -12,6 +12,15 @@ def run():
     with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
         env = dict(os.environ, PORT='31184', APP_ENV='demo', NODE_ENV='test',
                    DB_PATH=str(Path(directory) / 'demo.sqlite'))
+        subprocess.run(['node', '--input-type=module', '-e', '''
+            import {database} from './rides.ts';
+            const db=database(process.env.DB_PATH);
+            const add=db.prepare(`INSERT INTO member(name,role,mail,affiliation,adult,declaration,woman,share_declaration)
+              VALUES(?,'Faculty',1,1,1,?,?,1)`);
+            add.run('Asha','Woman',1);
+            add.run('Vinay','Man',0);
+            db.close();
+        '''], cwd=ROOT, env=env, check=True)
         def start():
             proc = subprocess.Popen(['node', 'server.ts'], cwd=ROOT, env=env,
                                     stdout=subprocess.PIPE, text=True)
@@ -26,9 +35,13 @@ def run():
         try:
             driver = browser.new_context(viewport={'width': 1280, 'height': 850}).new_page()
             rider = browser.new_context(viewport={'width': 360, 'height': 780}).new_page()
+            student = browser.new_page()
+            observer = browser.new_page()
+            another_rider = browser.new_page()
             def click(page, name):
                 page.get_by_role('button', name=name, exact=True).click()
-            for page, name in [(driver, 'Meera Faculty'), (rider, 'Simran Student')]:
+            for page, name in [(driver, 'Meera Faculty'), (rider, 'Priya Faculty'),
+                               (student, 'Simran Student')]:
                 page.goto(URL)
                 expect(page.get_by_role('heading', name='Where to?')).to_be_visible()
                 if page is driver:
@@ -43,14 +56,15 @@ def run():
                 expect(page.get_by_role('status')).to_have_text('Choose a demo profile to see eligible rides.')
                 click(page, name)
                 expect(page.get_by_role('heading', name='Available rides')).to_be_visible()
-            expect(rider.get_by_text('No matching rides.', exact=False)).to_be_visible()
+            expect(student.get_by_text('No matching rides.', exact=False)).to_be_visible()
             click(driver, 'My trips')
-            driver.get_by_text('Edit ride conditions').click()
-            click(driver, 'All verified members')
-            click(driver, 'Save ride conditions')
-            expect(driver.get_by_text('Saved.', exact=True)).to_be_visible()
-            rider.reload()
+            rider.get_by_role('checkbox', name='Women-only rides').check()
+            click(rider, 'Find matching rides')
+            expect(rider.get_by_role('checkbox', name='Women-only rides')).to_be_checked()
             expect(rider.get_by_text('2 seats available')).to_be_visible()
+            expect(rider.get_by_text('Faculty driver · Female', exact=True)).to_be_visible()
+            expect(rider.get_by_text('IST · Car', exact=False)).to_be_visible()
+            expect(rider.get_by_role('list', name='Passenger seats').locator('.seat-available')).to_have_count(2)
             assert rider.evaluate('document.documentElement.scrollWidth <= innerWidth')
             screenshot_path = os.environ.get('MOBILE_PREVIEW')
             if screenshot_path:
@@ -60,6 +74,10 @@ def run():
             driver.reload()
             click(driver, 'Accept')
             expect(driver.get_by_text('1 seat available', exact=True)).to_be_visible()
+            observer.goto(URL)
+            click(observer, 'Asha Faculty')
+            expect(observer.get_by_role('list', name='Passenger seats').locator('.seat-female')).to_contain_text('Female · Booked')
+            expect(observer.get_by_role('button', name='Request one seat')).to_be_visible()
             stop(proc)
             proc = start()
             for page in (driver, rider):
@@ -73,6 +91,16 @@ def run():
             expect(driver.get_by_text('2 seats available')).to_be_visible()
             click(rider, 'Find a ride')
             expect(rider.get_by_text('2 seats available')).to_be_visible()
+            another_rider.goto(URL)
+            click(another_rider, 'Vinay Faculty')
+            click(another_rider, 'Request one seat')
+            driver.reload()
+            click(driver, 'Accept')
+            observer.reload()
+            expect(observer.get_by_role('list', name='Passenger seats').locator('.seat-male')).to_contain_text('Male · Booked')
+            observer.get_by_role('checkbox', name='Women-only rides').check()
+            click(observer, 'Find matching rides')
+            expect(observer.get_by_text('No matching rides.', exact=True)).to_be_visible()
             click(rider, 'Account')
             rider.get_by_role('button', name='Swap pickup and destination').click()
             rider.get_by_label('Pickup landmark').select_option('5')
@@ -86,7 +114,7 @@ def run():
             expect(rider.get_by_label('Pickup time · IST')).to_have_value('09:10')
             expect(rider.get_by_label('Pickup landmark')).to_have_value('5')
             expect(rider.get_by_label('Destination', exact=True)).to_have_value('1')
-            print('PASS desktop + 360px mobile, separate cookies, refresh, restart, cancellation')
+            print('PASS same-community booking, women-only filter, seat display, mobile, restart and cancellation')
         finally:
             browser.close()
             stop(proc)

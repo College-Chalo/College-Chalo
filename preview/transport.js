@@ -1,12 +1,16 @@
 import {service,day} from './domain.js';
 
-export const profileHint='Fictional demo saved in this browser. Try Meera as the driver and Simran in a second tab as the passenger. Use made-up details only.';
+export const profileHint='Fictional demo saved in this browser. Try Meera as the driver and Priya in a second tab as the passenger. Use made-up details only.';
 const engine=globalThis.initSqlJs();
 const seed=fetch('./fictional.sqlite').then(async r=>{
   if(!r.ok)throw Error('Demo data could not load. Refresh to retry.');
   return new Uint8Array(await r.arrayBuffer());
 });
-const migration=fetch('./004.sql').then(r=>{if(!r.ok)throw Error('Refresh to update the demo.');return r.text();});
+const upgrades=Promise.all([4,5].map(async version=>{
+  const r=await fetch(`./${String(version).padStart(3,'0')}.sql`);
+  if(!r.ok)throw Error('Refresh to update the demo.');
+  return [version,await r.text()];
+}));
 const storage=new Promise((resolve,reject)=>{
   const open=indexedDB.open('college-chalo-demo-v1',1);
   open.onupgradeneeded=()=>open.result.createObjectStore('snapshots');
@@ -52,7 +56,7 @@ function dispatch(db,op,body){
 
 export async function request(path,options={}){
   try{
-    const [SQL,initial,cache,upgrade]=await Promise.all([engine,seed,storage,migration]);
+    const [SQL,initial,cache,migrationList]=await Promise.all([engine,seed,storage,upgrades]);
     const result=await new Promise((resolve,reject)=>{
       // Read and replace the snapshot inside one transaction so concurrent tabs share seat counts.
       const transaction=cache.transaction('snapshots','readwrite');
@@ -66,7 +70,8 @@ export async function request(path,options={}){
         try{
           db=new SQL.Database(read.result||initial);
           db.run('PRAGMA foreign_keys=ON');
-          if(db.exec('PRAGMA user_version')[0].values[0][0]===3)db.run(upgrade);
+          const version=db.exec('PRAGMA user_version')[0].values[0][0];
+          for(const [target,sql] of migrationList)if(target>version)db.run(sql);
           if(!read.result){
             db.run('UPDATE ride SET day=? WHERE id=1',[day(1)]);
             db.run("UPDATE member SET driver_until=?,vehicle_until=? WHERE driver_until<>''",[day(365),day(365)]);
