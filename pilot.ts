@@ -10,13 +10,18 @@ export function pilotService(db:DatabaseSync){
   const list=(key:string)=>new Set((process.env[key]||'').toLowerCase().split(',').map(v=>v.trim()).filter(Boolean));
   const domains=list('PILOT_EMAIL_DOMAINS'), reviewers=list('PILOT_REVIEWERS');
   const mailbox=process.env.PILOT_TEST_MAILBOX, mailer=process.env.PILOT_SENDMAIL;
+  const invites=list('PILOT_INVITED_EMAILS');
+  const resend=process.env.RESEND_API_KEY, sender=process.env.PILOT_EMAIL_FROM;
+  const inviteOnly=process.env.PILOT_INVITE_ONLY==='1'||!!invites.size;
   const email=(value:unknown)=>{
     const address=String(value??'').trim().toLowerCase();
     check(address.length<=254 && /^[a-z0-9][a-z0-9._+-]*@[a-z0-9.-]+$/.test(address) && domains.has(address.split('@')[1]),'Choose an allowed campus email address.');
+    check(!inviteOnly||invites.has(address),'Choose an invited pilot email address.');
     return address;
   };
-  if(!domains.size||!reviewers.size||!!mailbox===!!mailer||(mailbox&&process.env.NODE_ENV==='production'))
+  if(!domains.size||!reviewers.size||[mailbox,mailer,resend].filter(Boolean).length!==1 || (resend&&!sender) || (inviteOnly&&!invites.size)||(mailbox&&process.env.NODE_ENV==='production'))
     throw Error('Configure pilot domains, reviewers and one permitted mail delivery method.');
+  invites.forEach(email);
   reviewers.forEach(email);
   db.exec(`
     CREATE TABLE IF NOT EXISTS pilot_identity(member INTEGER PRIMARY KEY REFERENCES member,email TEXT NOT NULL UNIQUE);
@@ -42,6 +47,14 @@ export function pilotService(db:DatabaseSync){
       if(mailbox){
         await mkdir(mailbox,{recursive:true,mode:0o700});
         await writeFile(join(mailbox,randomBytes(16).toString('hex')+'.eml'),message,{mode:0o600,flag:'wx'});
+      }else if(resend){
+        const response=await fetch('https://api.resend.com/emails',{
+          method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
+          headers:{Authorization:'Bearer '+resend,'Content-Type':'application/json'},
+          body:JSON.stringify({from:sender,to:[address],subject:'College Chalo sign-in code',
+            text:code+'\n\nExpires in 10 minutes.'})
+        });
+        if(!response.ok)throw Error('Mail delivery failed.');
       }else await new Promise<void>((resolve,reject)=>{
         const child=spawn(mailer!,['-i','-t'],{stdio:['pipe','ignore','ignore'],timeout:15000});
         child.on('error',reject);child.stdin.on('error',reject);
