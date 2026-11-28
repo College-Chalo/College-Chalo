@@ -30,18 +30,20 @@ Open **http://127.0.0.1:3030** in a normal window and a private window. No npm i
 
 The seed is for **tomorrow in Asia/Kolkata on first startup**. To repeat the presentation with a fresh seed while preserving previous runs, start with a new filename, e.g. `DB_PATH=data/rehearsal-02.sqlite npm start`. Reuse the same path to resume. After the seeded journey date, Meera can publish a new offer through the UI. Optional settings are in `.env.example`. The app listens exclusively on loopback. Production mode disables the entire demo API, including all demo sessions and moderator switching.
 
-## Two-minute classroom script
+## Two-minute booking walkthrough
+
+For the **public browser demo**, use two ordinary tabs in the same browser profile. A private window has its own copy of the rides and cannot see edits from the ordinary window. For the **local Node.js demo**, use a normal window and a private window so each account has its own sign-in cookie. Follow the same booking steps in either version.
 
 | Time | Account | Click and observe |
 |---|---|---|
-| 0:00 | Normal window · Meera (Faculty) | Open **My trips**. Tomorrow's Kharar Bus Stand → CU Gate No. 2 offer departs 08:00 IST, arrives 08:30, has two seats and permits Faculty. |
-| 0:20 | Private window · Simran (Student) | **Find a ride** opens with the same date and public stops. **Preferences** shows all driver roles. Search. The faculty-only offer is absent. |
+| 0:00 | Meera (Faculty) | Open **My trips**. Tomorrow's Kharar Bus Stand → CU Gate No. 2 offer departs 08:00 IST, arrives 08:30, has two seats and permits Faculty. |
+| 0:20 | Simran (Student) | **Find a ride** opens with the same date and public stops. **Preferences** shows all driver roles. Search. The faculty-only offer is absent. |
 | 0:40 | Meera | **My trips → Edit ride conditions → All verified members → Save ride conditions**. |
 | 0:55 | Simran | Refresh. The offer has two seats. To show both sides have a choice, select only Student under driver roles and search, then restore All verified members and search. Click **Request one seat**. The booking is Pending. |
 | 1:20 | Meera | Refresh **My trips → Accept**. One seat remains. Both accounts can see the fictional boarding vehicle after refresh. |
 | 1:45 | Simran | **My trips → Cancel booking** and confirm. Meera refreshes and sees two available seats. Simran can search again. |
 
-Account → Switch demo account changes only that browser session. Ordinary tabs in the same profile share a cookie. Use a private window or two browser profiles. Noor moderates, Aman offers a staff-driven ride, Kabir has no gender declaration, and Jas starts with pending checks. Jas can submit fictional records from Account; Noor can approve them in Moderation.
+Use **Account → Switch demo account** to choose another fictional profile. Noor moderates, Aman offers a staff-driven ride, Kabir has no gender declaration, and Jas starts with pending checks. Jas can submit fictional records from Account; Noor can approve them in Moderation.
 
 ## How the app works
 
