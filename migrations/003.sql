@@ -1,0 +1,7 @@
+CREATE TABLE pickup(id INTEGER PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, minutes INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1);
+INSERT INTO pickup(id,name,minutes) VALUES(0,'Kharar Bus Stand',30),(1,'Khanpur Chowk',15);
+ALTER TABLE booking ADD COLUMN arrived INTEGER;
+ALTER TABLE booking ADD COLUMN boarded INTEGER;
+ALTER TABLE reference_fare ADD COLUMN verified TEXT;
+CREATE TABLE commute(member INTEGER PRIMARY KEY REFERENCES member(id),days TEXT NOT NULL,minute INTEGER NOT NULL);
+PRAGMA user_version=3;
