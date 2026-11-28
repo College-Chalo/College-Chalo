@@ -20,7 +20,7 @@ await cp(source('static'),output,{recursive:true,filter:path=>!/(?:^|\/)pilot\.(
 await writeFile(file('sql-asm.js'),bytes);
 await copyFile(source('preview/sql-js-LICENSE.txt'),file('sql-js-LICENSE.txt'));
 await copyFile(source('preview/transport.js'),file('transport.js'));
-await copyFile(source('migrations/004.sql'),file('004.sql'));
+for(const version of ['004','005'])await copyFile(source(`migrations/${version}.sql`),file(`${version}.sql`));
 const domain=await readFile(source('domain.ts'),'utf8');
 await writeFile(file('domain.js'),stripTypeScriptTypes(domain).replace('./static/routes.js','./routes.js'));
 const html=await readFile(file('index.html'),'utf8');

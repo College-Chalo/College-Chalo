@@ -29,7 +29,7 @@ This setup runs one Node.js 24 process on a Linux VM with systemd, persistent st
 
 ## Rehearse one shared ride
 
-On phone A request the Faculty role and on phone B request Student. Have the reviewer approve both roles and separately approve A's driver and fictional vehicle records. On A offer two seats tomorrow between a listed pickup and CU Gate No. 2 and include students. On B request one seat. Accept once on A. Refresh both devices and verify both show Accepted, the same ride and vehicle, and one remaining seat. Record pass/fail and delivery time without recording codes or cookies.
+On both phones request the Faculty role. Have the reviewer approve both roles and separately approve A's driver and fictional vehicle records. On A offer two car seats tomorrow between a listed pickup and CU Gate No. 2. On B verify the driver declaration and two available seat tiles before requesting one seat. Accept once on A. Refresh both devices and verify both show Accepted, the same ride and vehicle, and one remaining seat. Record pass/fail and delivery time without recording codes or cookies.
 
 Restart `college-chalo` on the VM. Refresh both phones and confirm the booking, approvals and seat count again.
 
