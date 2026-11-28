@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>College Chalo · Pilot verification</title><link rel="stylesheet" href="/style.css"></head>
+<body><header><div class="mast"><img class="wordmark" src="/wordmark.svg" alt="College Chalo"><span class="demo">Private pilot</span></div></header>
+<main><p id="status" role="status"></p>
+<section id="signin" hidden><h1>Campus sign-in</h1><form id="send"><label>CU email<input name="email" type="email" autocomplete="email" required></label><button>Send sign-in code</button></form>
+<form id="redeem" hidden><label>Code from your email<input name="code" autocomplete="one-time-code" required></label><button>Sign in</button></form></section>
+<section id="member" hidden><h1>Your verification</h1><p id="mail"></p><p id="role"></p>
+<form id="requestRole"><label>Requested campus role<select name="role"><option>Student</option><option>Faculty</option><option>Staff</option></select></label><button>Request role review</button></form>
+<p><a id="rides" href="/rides" hidden>Open rides</a></p>
+<section id="review" hidden><h2>Pending role requests</h2><p>Check the campus roster and confirm adult eligibility before approving.</p><div id="queue"></div></section>
+<button id="refresh">Refresh status</button><button id="logout">Sign out</button></section></main><script type="module" src="/pilot.js"></script></body></html>

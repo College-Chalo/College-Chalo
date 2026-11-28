@@ -1,0 +1,96 @@
+import {createHash,randomBytes} from 'node:crypto';
+import {spawn} from 'node:child_process';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import type {DatabaseSync} from 'node:sqlite';
+import {roles,check} from './domain.ts';
+
+export function pilotService(db:DatabaseSync){
+  const list=(key:string)=>new Set((process.env[key]||'').toLowerCase().split(',').map(v=>v.trim()).filter(Boolean));
+  const domains=list('PILOT_EMAIL_DOMAINS'), reviewers=list('PILOT_REVIEWERS');
+  const mailbox=process.env.PILOT_TEST_MAILBOX, mailer=process.env.PILOT_SENDMAIL;
+  const email=(value:unknown)=>{
+    const address=String(value??'').trim().toLowerCase();
+    check(address.length<=254 && /^[a-z0-9][a-z0-9._+-]*@[a-z0-9.-]+$/.test(address) && domains.has(address.split('@')[1]),'Choose an allowed campus email address.');
+    return address;
+  };
+  if(!domains.size||!reviewers.size||!!mailbox===!!mailer||(mailbox&&process.env.NODE_ENV==='production'))
+    throw Error('Configure pilot domains, reviewers and one permitted mail delivery method.');
+  reviewers.forEach(email);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS pilot_identity(member INTEGER PRIMARY KEY REFERENCES member,email TEXT NOT NULL UNIQUE);
+    CREATE TABLE IF NOT EXISTS pilot_code(email TEXT PRIMARY KEY,hash TEXT NOT NULL,issued INTEGER NOT NULL,expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS role_request(id INTEGER PRIMARY KEY,member INTEGER NOT NULL REFERENCES pilot_identity(member),
+      role TEXT NOT NULL CHECK(role IN ('Student','Faculty','Staff')),status TEXT NOT NULL DEFAULT 'Pending',
+      requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,reviewer INTEGER REFERENCES pilot_identity(member),decided_at TEXT);
+    CREATE UNIQUE INDEX IF NOT EXISTS pending_role ON role_request(member) WHERE status='Pending';`);
+  const digest=(code:string)=>createHash('sha256').update(code).digest('hex');
+  function transaction<T>(fn:()=>T){
+    db.exec('BEGIN IMMEDIATE');
+    try{const result=fn();db.exec('COMMIT');return result}catch(error){db.exec('ROLLBACK');throw error}
+  }
+  async function sendCode(value:unknown){
+    const address=email(value),code=randomBytes(12).toString('hex'),now=Date.now();
+    const inserted=db.prepare(`INSERT INTO pilot_code VALUES(?,?,?,?) ON CONFLICT(email) DO UPDATE
+      SET hash=excluded.hash,issued=excluded.issued,expires=excluded.expires WHERE pilot_code.issued<=?`)
+      .run(address,digest(code),now,now+10*60000,now-60000);
+    if(!inserted.changes)return;
+    const message='To: '+address+'\nSubject: College Chalo sign-in code\n\n'+code+'\n\nExpires in 10 minutes.\n';
+    try{
+      if(mailbox){
+        await mkdir(mailbox,{recursive:true,mode:0o700});
+        await writeFile(join(mailbox,randomBytes(16).toString('hex')+'.eml'),message,{mode:0o600,flag:'wx'});
+      }else await new Promise<void>((resolve,reject)=>{
+        const child=spawn(mailer!,['-i','-t'],{stdio:['pipe','ignore','ignore'],timeout:15000});
+        child.on('error',reject);child.stdin.on('error',reject);
+        child.on('close',status=>status===0?resolve():reject(Error('Mail delivery failed.')));
+        child.stdin.end(message);
+      });
+    }catch(error){db.prepare('DELETE FROM pilot_code WHERE email=? AND hash=?').run(address,digest(code));throw error}
+  }
+  function redeem(value:unknown,code:unknown){
+    const address=email(value);
+    return transaction(()=>{
+      const used=db.prepare('DELETE FROM pilot_code WHERE email=? AND hash=? AND expires>?').run(address,digest(String(code).trim()),Date.now());
+      check(used.changes,'Check the code or request a new one.');
+      const known=db.prepare('SELECT member FROM pilot_identity WHERE email=?').get(address);
+      if(known)return Number(known.member);
+      const member=Number(db.prepare(`INSERT INTO member(name,role,mail,affiliation,adult,driver_until,vehicle_until,vehicle)
+        VALUES(?,'',1,0,0,'','','')`).run('Member '+randomBytes(4).toString('hex')).lastInsertRowid);
+      db.prepare('INSERT INTO pilot_identity VALUES(?,?)').run(member,address);
+      return member;
+    });
+  }
+  function identity(id:number){
+    return db.prepare('SELECT i.email,m.role,m.affiliation,m.suspended FROM pilot_identity i JOIN member m ON m.id=i.member WHERE m.id=?').get(id);
+  }
+  function handle(id:number,op:string,v:any){
+    const user=identity(id);
+    check(user&&!user.suspended,'Access unavailable.');
+    const reviewer=reviewers.has(String(user.email));
+    if(op==='pilot-status')return {email:user.email,role:user.role,approved:!!user.affiliation,reviewer,
+      latest:db.prepare('SELECT role,status,decided_at FROM role_request WHERE member=? ORDER BY id DESC LIMIT 1').get(id)};
+    if(op==='pilot-request-role'){
+      check(!user.affiliation&&roles.includes(v.role),'Choose a valid role before approval.');
+      const inserted=db.prepare(`INSERT INTO role_request(member,role)
+        SELECT id,? FROM member WHERE id=? AND affiliation=0 AND suspended=0
+        AND NOT EXISTS(SELECT 1 FROM role_request WHERE member=? AND status='Pending')`).run(v.role,id,id);
+      check(inserted.changes,'Check your existing role request.');return {};
+    }
+    check(reviewer,'Access unavailable.');
+    if(op==='pilot-queue')return db.prepare(`SELECT r.id,r.role,i.email,r.requested_at FROM role_request r JOIN pilot_identity i
+      ON i.member=r.member WHERE r.status='Pending' AND r.member<>? ORDER BY r.id`).all(id);
+    check(op==='pilot-decide'&&['Approved','Rejected'].includes(v.decision));
+    return transaction(()=>{
+      const request=db.prepare("SELECT member,role FROM role_request WHERE id=? AND status='Pending' AND member<>?").get(v.id,id);
+      check(request,'Access unavailable.');
+      if(v.decision==='Approved'){
+        check(v.adultConfirmed===true,'Check the adult eligibility before approval.');
+        db.prepare('UPDATE member SET role=?,affiliation=1,adult=1 WHERE id=?').run(request.role,request.member);
+      }
+      db.prepare('UPDATE role_request SET status=?,reviewer=?,decided_at=CURRENT_TIMESTAMP WHERE id=?').run(v.decision,id,v.id);
+      return {};
+    });
+  }
+  return {sendCode,redeem,identity,handle};
+}

@@ -16,7 +16,7 @@ async function engine(){
 }
 const bytes=await engine();
 if(createHash('sha256').update(bytes).digest('hex')!=='324cef184b1de000194bcc8ef31b0d8d1e12f14c6c07a462db21f8eae1840e79')throw Error('Unexpected sql.js checksum');
-await cp(source('static'),output,{recursive:true});
+await cp(source('static'),output,{recursive:true,filter:path=>!/(?:^|\/)pilot\.(html|js)$/.test(path)});
 await writeFile(file('sql-asm.js'),bytes);
 await copyFile(source('preview/sql-js-LICENSE.txt'),file('sql-js-LICENSE.txt'));
 await copyFile(source('preview/transport.js'),file('transport.js'));

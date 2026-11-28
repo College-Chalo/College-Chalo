@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdtempSync,readdirSync,readFileSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {database,day} from '../rides.ts';
+
+test('pilot mailbox sign-in, separate role review and approved booking',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'college-pilot-')),mailbox=join(dir,'mail'),path=join(dir,'pilot.sqlite');
+  const worker=spawn(process.execPath,['server.ts'],{env:{...process.env,APP_ENV:'pilot',NODE_ENV:'test',PORT:'31185',DB_PATH:path,
+    PILOT_EMAIL_DOMAINS:'campus.test',PILOT_REVIEWERS:'review@campus.test',PILOT_TEST_MAILBOX:mailbox},stdio:['ignore','pipe','inherit']});
+  t.after(async()=>{if(worker.exitCode===null){const end=once(worker,'exit');worker.kill();await end}rmSync(dir,{recursive:true,force:true})});
+  await Promise.race([once(worker.stdout,'data'),once(worker,'exit').then(()=>{throw Error('Startup failed')})]);
+  const url='http://127.0.0.1:31185',db=database(path,false,true);
+  t.after(()=>db.close());
+  const call=(op:string,data={},cookie='')=>fetch(url+'/api/'+op,{method:'POST',headers:{'Content-Type':'application/json',cookie},body:JSON.stringify(data)});
+  async function codeFor(email:string){
+    assert.equal((await call('pilot-send',{email})).status,200);
+    const message=readdirSync(mailbox).map(name=>readFileSync(join(mailbox,name),'utf8')).find(mail=>mail.startsWith('To: '+email+'\n'));
+    return message!.split('\n\n')[1];
+  }
+  async function login(email:string){
+    const code=await codeFor(email);
+    const results=await Promise.all([call('pilot-redeem',{email,code}),call('pilot-redeem',{email,code})]);
+    assert.deepEqual(results.map(r=>r.status).sort(),[200,400]);
+    return results.find(r=>r.ok)!.headers.get('set-cookie')!.split(';')[0];
+  }
+  assert.throws(()=>database(path),/separate database/);
+  const demoPath=join(dir,'demo.sqlite');database(demoPath).close();
+  assert.throws(()=>database(demoPath,false,true),/separate database/);
+  assert.equal((await call('login',{id:1})).status,403);
+  assert.equal((await (await fetch(url+'/api/accounts')).text()).includes('Meera'),false);
+  assert.equal((await call('pilot-send',{email:'user@sub.campus.test'})).status,400);
+  const expired='expired@campus.test',code=await codeFor(expired);
+  db.prepare('UPDATE pilot_code SET expires=0 WHERE email=?').run(expired);
+  assert.equal((await call('pilot-redeem',{email:expired,code})).status,400);
+  const rider=await login('rider@campus.test'),driver=await login('driver@campus.test'),reviewer=await login('review@campus.test');
+  const trip={a:0,b:3,day:day(1),minute:480,capacity:2,width:0,gender:'Any',roles:[]};
+  for(const op of ['request','offer','home'])assert.equal((await call(op,trip,rider)).status,403);
+  for(const [cookie,role] of [[rider,'Student'],[driver,'Faculty'],[reviewer,'Staff']]){
+    assert.equal((await call('pilot-request-role',{role},cookie)).status,200);
+  }
+  assert.equal((await call('pilot-queue',{},rider)).status,403);
+  const queue=await (await call('pilot-queue',{},reviewer)).json();
+  assert.equal(queue.length,2);
+  const decide=(id:number,decision:string,cookie=reviewer,adultConfirmed=true)=>call('pilot-decide',{id,decision,adultConfirmed,role:'Faculty'},cookie);
+  assert.equal((await decide(3,'Approved')).ok,false);
+  assert.equal((await decide(queue[0].id,'Approved',rider)).status,403);
+  assert.equal((await decide(queue[0].id,'Approved',reviewer,false)).ok,false);
+  assert.equal((await decide(queue[0].id,'Rejected')).ok,true);
+  assert.equal((await decide(queue[0].id,'Approved')).ok,false);
+  assert.equal((await call('request',trip,rider)).status,403);
+  await call('pilot-request-role',{role:'Student'},rider);
+  for(const item of await (await call('pilot-queue',{},reviewer)).json())assert.equal((await decide(item.id,'Approved')).ok,true);
+  const decisions=db.prepare("SELECT r.status,r.decided_at,i.email FROM role_request r JOIN pilot_identity i ON i.member=r.reviewer").all();
+  assert.equal(decisions.length,3);
+  assert.ok(decisions.every(row=>row.email==='review@campus.test'&&row.decided_at));
+  assert.equal((await call('pilot-request-role',{role:'Faculty'},rider)).ok,false);
+  assert.equal((await call('verify',{id:1},reviewer)).status,403);
+  assert.equal((await call('offer',trip,driver)).ok,false);
+  // Test fixture represents separately completed driver and vehicle checks.
+  db.prepare("UPDATE member SET driver_until=?,vehicle_until=?,vehicle='Test car' WHERE id=(SELECT member FROM pilot_identity WHERE email=?)").run(day(2),day(2),'driver@campus.test');
+  assert.equal((await call('offer',{...trip,roles:['Faculty']},driver)).ok,true);
+  assert.equal((await call('request',{...trip,id:1,role:'Faculty',affiliation:1},rider)).ok,false);
+  assert.equal((await call('edit',{id:1,roles:[]},driver)).ok,true);
+  assert.equal((await call('request',{...trip,id:1},rider)).ok,true);
+  assert.equal((await call('accept',{id:1},driver)).ok,true);
+  const state=await (await call('home',{},rider)).json();
+  assert.equal(state.user.role,'Student');assert.equal(state.bookings[0].status,'Accepted');
+});

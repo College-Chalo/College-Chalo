@@ -8,6 +8,10 @@ College - Chalo connects CU day scholars with students, faculty and staff alread
 
 <img src="docs/mobile-preview.png" width="260" alt="Mobile ride search from Kharar Bus Stand to CU Gate No. 2">
 
+## Private pilot sign-in
+
+The Node server also supports a separate email sign-in and reviewer workflow. See [pilot setup and walkthrough](PILOT.md#member-sign-in-and-role-review).
+
 ## Start a classroom demo
 
 | Try this | Use this fictional profile |
