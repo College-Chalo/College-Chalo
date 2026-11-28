@@ -14,6 +14,7 @@ export function pilotService(db:DatabaseSync){
   const invites=list('PILOT_INVITED_EMAILS');
   const resend=process.env.RESEND_API_KEY, sender=process.env.PILOT_EMAIL_FROM;
   const inviteOnly=process.env.PILOT_INVITE_ONLY==='1'||!!invites.size;
+  const admitted=(address:string)=>domains.has(address.split('@')[1])&&(!inviteOnly||invites.has(address));
   const email=(value:unknown)=>{
     const address=String(value??'').trim().toLowerCase();
     check(address.length<=254 && /^[a-z0-9][a-z0-9._+-]*@[a-z0-9.-]+$/.test(address) && domains.has(address.split('@')[1]),'Choose an allowed campus email address.');
@@ -38,7 +39,13 @@ export function pilotService(db:DatabaseSync){
     db.exec('UPDATE member SET mod=0 WHERE mod<>0 AND id IN (SELECT member FROM pilot_identity)');
     for(const address of moderators)db.prepare('UPDATE member SET mod=1 WHERE affiliation=1 AND id=(SELECT member FROM pilot_identity WHERE email=?)').run(address);
   };
-  transaction(syncModerators);
+  transaction(()=>{
+    syncModerators();
+    const revoke=db.prepare('DELETE FROM session WHERE member=?');
+    for(const identity of db.prepare('SELECT member,email FROM pilot_identity').all()){
+      if(!admitted(String(identity.email)))revoke.run(identity.member);
+    }
+  });
   const driving=drivingReviews(db);
   const digest=(code:string)=>createHash('sha256').update(code).digest('hex');
   function transaction<T>(fn:()=>T){
@@ -68,7 +75,9 @@ export function pilotService(db:DatabaseSync){
     BEGIN UPDATE driving_review SET status='Replaced' WHERE member=NEW.id AND status='Pending' AND
       (NEW.suspended=1 OR (kind='Driver' AND OLD.driver_until<>'' AND NEW.driver_until='') OR
        (kind='Vehicle' AND OLD.vehicle_until<>'' AND NEW.vehicle_until='')); END;`);
-  const alerts=bookingAlerts(db,deliver,process.env.PILOT_ORIGIN||'');
+  const alerts=bookingAlerts(db,async(address,subject,text,key)=>{
+    if(admitted(address))await deliver(address,subject,text,key);
+  },process.env.PILOT_ORIGIN||'');
   async function sendCode(value:unknown){
     const address=email(value),code=randomBytes(12).toString('hex'),now=Date.now();
     const inserted=db.prepare(`INSERT INTO pilot_code VALUES(?,?,?,?) ON CONFLICT(email) DO UPDATE
