@@ -52,8 +52,8 @@ def rehearse(directory, pw):
             page.get_by_label('Code from your email').fill(code)
             page.get_by_role('button', name='Sign in', exact=True).click()
             expect(page.get_by_text(f'Verified mailbox · {address}')).to_be_visible()
-        for page, role in [(driver, 'Faculty'), (passenger, 'Student')]:
-            api(page, 'pilot-request-role', role=role)
+        for page in [driver, passenger]:
+            api(page, 'pilot-request-role', role='Faculty')
         for request in api(reviewer, 'pilot-queue'):
             api(reviewer, 'pilot-decide', id=request['id'], decision='Approved', adultConfirmed=True)
         tomorrow = (datetime.now(timezone(timedelta(hours=5, minutes=30))) + timedelta(days=1)).date().isoformat()
@@ -61,10 +61,22 @@ def rehearse(directory, pw):
         api(driver, 'pilot-request-driving', kind='Vehicle', vehicle='Rehearsal car')
         for request in api(reviewer, 'pilot-driving-queue'):
             api(reviewer, 'pilot-decide-driving', id=request['id'], decision='Approved', confirmed=True, expires=tomorrow)
-        trip = dict(a=0, b=3, day=tomorrow, minute=480, capacity=2, width=0, gender='Any', roles=[])
-        api(driver, 'offer', **trip)
         for page in [driver, passenger]:
             page.goto(URL + '/rides')
+            page.get_by_role('button', name='Account', exact=True).click()
+            page.get_by_label('Gender declaration').select_option('Woman')
+            page.get_by_role('checkbox', name='Share my gender on ride cards').check()
+            page.get_by_role('button', name='Save declaration').click()
+            expect(page.get_by_text('Saved.', exact=True)).to_be_visible()
+        driver.get_by_role('button', name='Offer a ride', exact=True).click()
+        driver.get_by_label('Vehicle type').select_option('Bike')
+        expect(driver.get_by_label('Seats available')).to_have_value('1')
+        driver.get_by_label('Vehicle type').select_option('Car')
+        driver.get_by_label('Seats available').fill('2')
+        driver.get_by_role('button', name='Publish offer').click()
+        expect(driver.get_by_text('2 seats available', exact=True)).to_be_visible()
+        passenger.get_by_role('button', name='Find a ride', exact=True).click()
+        expect(passenger.get_by_text('Faculty driver · Female', exact=True)).to_be_visible()
         passenger.get_by_role('button', name='Request one seat').click()
         expect(passenger.get_by_text('Pending', exact=True)).to_be_visible()
         driver.get_by_role('button', name='My trips').click()

@@ -1,6 +1,6 @@
 # College Chalo
 
-College Chalo helps Chandigarh University day scholars share seats with students, faculty and staff who already drive to campus. A commuter can save their usual pickup, gate and class-day schedule, then request a seat on a matching trip in either direction.
+College Chalo helps Chandigarh University students, faculty and staff share rides with others in their own verified campus community. A commuter can save their usual pickup, gate and class-day schedule, then request a seat on a matching trip in either direction.
 
 **Try the free browser demo → [College Chalo](https://college-chalo-cu.agilecherry8.chatgpt.site/)**
 
@@ -16,21 +16,21 @@ College Chalo helps Chandigarh University day scholars share seats with students
 
 ## Try a booking in two minutes
 
-Open the public demo in **two tabs of the same browser profile**. Select **Meera · Faculty** in one and **Simran · Student** in the other.
+Build the browser demo from this checkout and open it in **two tabs of the same browser profile**. Select **Meera · Faculty** in one and **Priya · Faculty** in the other.
 
-1. In Meera’s **My trips**, find the sample 08:00 IST ride from **Kharar Bus Stand to CU Gate No. 2**. It starts with two seats and accepts faculty passengers. Simran’s student account therefore sees no match.
-2. In Meera’s tab, choose **Edit ride conditions → All verified members → Save ride conditions**.
-3. Refresh Simran’s tab and choose **Request one seat**. In Meera’s **My trips**, refresh and **Accept**.
-4. Both accounts now show **Accepted**, the boarding vehicle is visible, and one seat remains. Cancel from Simran’s tab and refresh Meera’s to see the seat become available again.
+1. In Priya’s **Find a ride**, find Meera’s sample 08:00 IST car ride from **Kharar Bus Stand to CU Gate No. 2**. It shows the driver’s declaration and two gray passenger seats. The same offer is unavailable to Simran’s student account.
+2. Turn on **Women-only rides**, then choose **Request one seat**. In Meera’s **My trips**, refresh and **Accept**.
+3. Both accounts now show **Accepted** and the boarding vehicle. Meera’s offer shows one pink booked seat and one gray available seat. Cancel from Priya’s tab and refresh Meera’s to see both seats available again.
 
-The sample ride is dated for the day after the demo is first opened in that browser. Returning later? Publish a fresh offer as Meera and search for the same date as Simran. Use fictional details throughout.
+The sample ride is dated for the day after the demo is first opened in that browser. Returning later? Publish a fresh offer as Meera and search for the same date as Priya. Use fictional details throughout.
 
 ## How the private pilot works
 
 | Stage | What a member can do |
 |---|---|
 | **Join** | Sign in with a single-use email code valid for ten minutes. A designated reviewer confirms campus role and adult eligibility before the member can book. Offering seats also requires current approvals for the driver and the specific vehicle. |
-| **Match** | Choose a listed pickup and CU Gate No. 2, Gate No. 3 or VIP Gate. Student drivers carry students. Faculty and staff drivers choose which campus roles they accept. Matching respects preferences on both sides and uses voluntary gender declarations. |
+| **Match** | Choose a listed pickup and CU Gate No. 2, Gate No. 3 or VIP Gate. Students ride with students, faculty with faculty, and staff with staff. Members who declare Woman can filter for a woman driver and women passengers for the entire ride. |
+| **Check seats** | Offers show car or bike, the driver’s shared declaration, and the passenger seats. Blue marks booked male, pink marks booked female, and light gray marks available. Booked seats with private or undisclosed gender have their own label. |
 | **Plan the week** | Save pickup, gate, direction, days and time. Drivers can publish one journey or repeat it across four weeks. Every occurrence must fit the driver and vehicle approval periods. |
 | **Meet and board** | An accepted booking shows the vehicle, configured meeting instructions and duty contact. The driver marks arrival and the passenger confirms boarding. The suggested five-minute wait starts at the later of scheduled pickup and actual driver arrival. The driver can then record a no-show manually. |
 | **Finish or get help** | After boarding and scheduled arrival, the driver can complete the trip. Members can report a booking, block another member or submit a private data request. Revoking approval cancels affected unboarded bookings and routes already-boarded cases to the duty operator. |
@@ -47,7 +47,7 @@ cd College-Chalo
 npm start
 ```
 
-Open **http://127.0.0.1:3030**. For this server-based demo, use a normal window for Meera and a private window for Simran. They get separate sign-in cookies and share one SQLite database. The database persists across restarts. For a fresh rehearsal, use a new path such as `DB_PATH=data/rehearsal-02.sqlite npm start`.
+Open **http://127.0.0.1:3030**. For this server-based demo, use a normal window for Meera and a private window for Priya. They get separate sign-in cookies and share one SQLite database. The database persists across restarts. For a fresh rehearsal, use a new path such as `DB_PATH=data/rehearsal-02.sqlite npm start`.
 
 To build the public browser version, run `node preview/build.mjs` and serve `dist/` at the root of a static host. The build verifies the downloaded sql.js engine checksum. For an offline build, point `SQL_JS_PATH` at a cached copy of that engine.
 
