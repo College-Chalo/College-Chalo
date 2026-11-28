@@ -61,7 +61,7 @@ function stopOptions(ids,value){
  return ids.map(i=>'<option value="'+i+'" '+(i===value?'selected':'')+'>'+esc(corridorStops[i])+'</option>').join('');
 }
 function routeFields(f,withTime=true){
- const stop=(name,title)=>'<label class="stop stop-'+name+'"><span>'+title+'</span><select name="'+name+'">'+stopOptions(campusGates.includes(f[name])?campusGates:publicStops,f[name])+'</select></label>';
+ const stop=(name,title)=>'<label class="stop stop-'+name+'"><span>'+title+ '</span><select aria-label="'+title+'" name="'+name+'">'+stopOptions(campusGates.includes(f[name])?campusGates:publicStops,f[name])+'</select></label>';
  return '<div class="stops">'+stop('a','Pickup landmark')+stop('b','Destination')+'<button class="swap" type="button" data-cmd="swap" aria-label="Swap pickup and destination">⇅</button></div>'+(withTime?'<div class="grid date-time"><label>Date<input type="date" name="day" required value="'+esc(f.day)+'"></label><label>Pickup time · IST<input name="time" type="time" required value="'+clock(f.minute)+'"></label></div>':'');
 }
 const defaults=()=>home.user.defaults;
