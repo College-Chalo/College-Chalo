@@ -133,8 +133,7 @@ async function refresh(){
  }
  if(!campusRoute(query.a,query.b))query=defaultQuery();
  sessionStorage.setItem('find-'+home.user.id,JSON.stringify(query));
- if(!publicStops.length&&view==='find')matches=[];
- else if(view==='find')matches=publicStops.length?await api('search',query):[];
+ if(view==='find')matches=publicStops.length?await api('search',query):[];
  if(view==='cases')cases=await api('cases');
  sessionStorage.setItem('screen',view);
  const pages=['find',...(home.user.driver_until?['offer']:[]),'trips','account',...(home.user.mod?['cases']:[])];if(!pages.includes(view))view='find';

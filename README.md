@@ -2,6 +2,8 @@
 
 College - Chalo connects CU day scholars with students, faculty and staff already driving to campus. Members book a seat between a listed public stop and a named campus gate. The current release is a free, local classroom demo. Two independent sessions share one transactional database. All identities, verification records and boarding details are fictional. Stops and journey times are proposed.
 
+<img src="docs/mobile-preview.png" width="260" alt="Mobile ride search from Kharar Bus Stand to CU Gate No. 2">
+
 ## Start a classroom demo
 
 | Try this | Use this fictional profile |
