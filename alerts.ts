@@ -6,7 +6,7 @@ export function bookingAlerts(db:DatabaseSync,send:Send,origin:string){
   db.exec(`CREATE TABLE IF NOT EXISTS pilot_alert(
     id INTEGER PRIMARY KEY, member INTEGER NOT NULL REFERENCES member, booking INTEGER NOT NULL REFERENCES booking,
     event TEXT NOT NULL, token TEXT NOT NULL UNIQUE DEFAULT(lower(hex(randomblob(16)))),
-    attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0, lease TEXT, delivered INTEGER,
+    created INTEGER NOT NULL DEFAULT (unixepoch()*1000), attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0, lease TEXT, delivered INTEGER,
     UNIQUE(member,booking,event));
     CREATE TRIGGER IF NOT EXISTS pilot_request_alert AFTER INSERT ON booking WHEN NEW.status='Pending'
     BEGIN INSERT OR IGNORE INTO pilot_alert(member,booking,event) SELECT driver,NEW.id,NEW.status FROM ride WHERE id=NEW.ride; END;

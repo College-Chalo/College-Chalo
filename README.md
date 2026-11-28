@@ -70,7 +70,7 @@ Use **Account → Switch demo account** to choose another fictional profile. Noo
 
 1. **My trips** shows the next journey first. An accepted booking displays the pickup, gate, time, other participant and boarding vehicle. Open trip screens check for booking changes approximately every ten seconds; manual refresh also works.
 2. At the pickup, the driver selects **I’ve arrived at pickup** for the relevant booking. Arrival is available from 15 minutes before pickup until two hours after it. The passenger sees the recorded arrival. The suggested five-minute wait starts at the later of actual driver arrival and scheduled pickup.
-3. Select **Passenger boarded** when the passenger joins. If they are absent after the wait, the driver may manually select and confirm **Mark no-show**. The timer never cancels a seat or charges anyone. A no-show releases that seat and does not increment the completed-trip count. An already boarded passenger cannot be marked absent.
+3. The passenger checks the vehicle, then selects **Confirm I boarded this vehicle**. If they are absent after the wait, the driver may manually select and confirm **Mark no-show**. The timer never cancels a seat or charges anyone. A no-show releases that seat and does not increment the completed-trip count. An already boarded passenger cannot be marked absent.
 4. Confirm completion after scheduled arrival. Overlap checks cover driver offers and accepted passenger journeys on the same day, including a member switching roles. Pending requests are checked again at acceptance. Back-to-back trips are allowed.
 
 ## Demo versus live operation

@@ -13,7 +13,7 @@ if(operation==='backup'){
 }else if(operation==='check'){
   const db=new DatabaseSync(file,{readOnly:true});
   try{
-    const count=db.prepare('SELECT count(*) AS n FROM pilot_alert WHERE delivered IS NULL AND (attempts>=3 OR next_at<? AND next_at<>0)').get(Date.now()-300000).n;
+    const count=db.prepare('SELECT count(*) AS n FROM pilot_alert WHERE delivered IS NULL AND (attempts>=3 OR created<?)').get(Date.now()-300000).n;
     const {bavail,bsize}=await statfs(file);
     if(count||bavail*bsize<64*1024*1024)throw Error('Check mail backlog and available disk space.');
     console.log('Database readable, disk space and retry queue OK.');

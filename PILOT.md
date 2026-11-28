@@ -42,7 +42,7 @@ These are hypotheses. The project has no measured local demand or evidence of su
 
 Suggested owners: **Shreyansh** coordinates permissions, driver recruitment and stop inspections. **Sushant** owns access control, matching, backups and release checks. **Shiv** owns onboarding, usability interviews and daily scorekeeping. A named CU employee owns operational decisions, escalation and staffed coverage. Recruit about five approved drivers and 15–20 consenting adult passengers. Run the inbound morning window first; demonstrate the reverse direction in class.
 
-**Opt-in survey.** Ask: Which proposed stop would you use? Which weekdays and arrival window work? Would you drive, ride or either? How many spare seats could you offer? Would campus roles, a woman driver or a guaranteed women-only group affect whether you request? What made your last pickup work or fail? Make identity and preference questions optional, avoid home addresses, and collect follow-up consent separately from answers.
+**Opt-in survey.** Ask: Which proposed stop would you use? Which weekdays and arrival window work? Would you drive, ride or either? How many spare seats could you offer? Would campus roles, a woman driver or a group matched on voluntary declarations affect whether you request? What made your last pickup work or fail? Make identity and preference questions optional, avoid home addresses, and collect follow-up consent separately from answers.
 
 | Daily scorecard | Definition / collection |
 |---|---|
