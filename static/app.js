@@ -1,3 +1,4 @@
+import {request,profileHint} from './transport.js';
 import {en as t} from './en.js';
 import {stops,campusGates,scheduledDates} from './routes.js';
 let points=[],publicStops=[],corridorStops=[];
@@ -18,7 +19,7 @@ const clock=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStar
 const mins=s=>{const [h,m]=s.split(':').map(Number);return h*60+m};
 const msg=s=>status.textContent=s;
 async function api(op,data={}){
- const r=await fetch('/api/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+ const r=await request('/api/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
  const j=await r.json();if(!r.ok){if(r.status===401){home=null;await chooser()}throw Error(j.error||'Please try again.')}return j;
 }
 function action(label,cmd,id='',primary=false){return '<button type="button" data-cmd="'+cmd+'" data-id="'+id+'" class="'+(primary?'primary':'')+'">'+esc(label)+'</button>'}
@@ -33,14 +34,14 @@ function corridor(){
  return '<details class="corridor" '+(window.matchMedia('(min-width:741px)').matches?'open':'')+'><summary class="map-head"><span class="map-mark" aria-hidden="true">↗</span> Select on route map</summary><div class="route-map"><section><h3>Public pickup points</h3>'+mapButtons(publicStops)+'</section><span aria-hidden="true">⇄</span><section><h3>Campus gates</h3>'+mapButtons(campusGates)+'</section></div><div class="map-foot">Schematic · Select a stop or gate to update your route.</div></details>';
 }
 async function chooser(){
- const r=await fetch('/api/accounts'),accounts=await r.json();
+ const r=await request('/api/accounts'),accounts=await r.json();
  if(!r.ok){app.innerHTML=hero('Campus rides','Classroom sign-in is disabled.');return}
- setPoints(await (await fetch('/api/stops')).json());
+ setPoints(await (await request('/api/stops')).json());
  const tomorrow=new Date(Date.now()+86400000+19800000).toISOString().slice(0,10);
  const f=guestRoute||{a:publicStops[0],b:3,minute:480,day:tomorrow};
  app.innerHTML='<div class="planner"><form data-op="guest" class="planner-form">'+hero('Where to?','Find a shared ride to campus or back home.')+
  routeFields(f)+submit('Find a ride')+'</form>'+corridor()+'</div>'+
- '<section class="profiles" id="profiles"><h2>Choose a demo profile</h2><p>Try Meera as the driver and Simran as the passenger in a private window.</p><div class="accounts">'+
+ '<section class="profiles" id="profiles"><h2>Choose a demo profile</h2><p>'+profileHint+'</p><div class="accounts">'+
  accounts.map(a=>'<button data-cmd="login" data-id="'+a.id+'"><span class="avatar" aria-hidden="true">'+esc(a.name[0])+'</span><span>'+esc(a.name)+'<small>'+esc(a.role)+(a.mod?' · Moderator':'')+'</small></span><span aria-hidden="true" class="arrow">→</span></button>').join('')+'</div></section>';
 }
 function roleField(name,title,values=home.roles){
