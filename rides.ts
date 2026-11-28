@@ -29,6 +29,7 @@ export function database(path:string,seed=true,pilot=false){
     if(db.prepare('PRAGMA user_version').get()!.user_version===1)
       db.exec(readFileSync(new URL('./migrations/002.sql',import.meta.url),'utf8'));
     if(db.prepare('PRAGMA user_version').get()!.user_version===2)db.exec(readFileSync(new URL('./migrations/003.sql',import.meta.url),'utf8'));
+    if(db.prepare('PRAGMA user_version').get()!.user_version===3)db.exec(readFileSync(new URL('./migrations/004.sql',import.meta.url),'utf8'));
     db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');db.close();throw e}
   return db;

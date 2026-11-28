@@ -78,6 +78,7 @@ test('fare snapshots are directional; three completed passengers count once, inc
       s.doBooking(1,'accept',s.act(passenger,'home').bookings[0].id);
     }
     s.db.prepare('UPDATE ride SET day=? WHERE id=?').run(day(-1),id);
+    s.db.prepare('UPDATE booking SET boarded=1,arrived=1 WHERE ride=?').run(id);
     for(const passenger of [2,3,4]){
       const booking=s.act(passenger,'home').bookings[0];
       assert.equal(booking.estimate,25);
@@ -120,7 +121,7 @@ test('five-minute timer only enables a manual driver decision and can survive re
 test('boarded passenger cannot be marked absent',t=>{
   const s=setup();s.edit();s.request();s.doBooking(1,'accept');
   t.mock.timers.enable({apis:['Date'],now:Date.parse(s.q.day+'T08:00:00+05:30')});
-  assert.throws(()=>s.doBooking(1,'board'));s.doBooking(1,'arrive');s.doBooking(1,'board');
+  assert.throws(()=>s.doBooking(1,'board'));s.doBooking(1,'arrive');assert.throws(()=>s.doBooking(1,'board'));s.doBooking(2,'board');
   t.mock.timers.tick(300000);assert.throws(()=>s.doBooking(1,'no-show'));
   assert.ok(s.act(2,'home').bookings[0].boarded);
 });
@@ -145,4 +146,40 @@ test('moderated stop lifecycle preserves accepted trips and fare verification da
   assert.throws(()=>s.act(3,'request',{...s.q,id:2,a:6,b:4}));
   assert.equal(s.act(2,'home').stops[6],'Test market');s.doBooking(2,'cancel');
   s.act(5,'stop-state',{id:6,value:true});assert.equal(s.search(2,{a:6,b:4}).length,1);
+});
+
+test('revocation resolves waiting bookings and preserves boarded cases for intervention',()=>{
+  const s=setup();s.edit();
+  for(const id of [2,3]){s.request(id);s.doBooking(1,'accept',id-1);}
+  s.db.prepare('UPDATE booking SET arrived=1,boarded=1 WHERE id=2').run();
+  assert.throws(()=>s.act(2,'revoke-vehicle',{id:1}));
+  s.act(5,'revoke-vehicle',{id:1});
+  assert.equal(s.act(2,'home').bookings[0].status,'Cancelled');
+  assert.equal(s.act(3,'home').bookings[0].status,'Accepted');
+  const incident=s.act(5,'cases').cases.find(c=>c.kind==='On-trip assistance');
+  assert.ok(incident);assert.throws(()=>s.act(5,'resolve',{id:incident.id}));
+  s.act(5,'resolve',{id:incident.id,safeConclusion:true});
+  assert.equal(s.act(3,'home').bookings[0].status,'Ended with assistance');
+  assert.equal(s.search().length,0);assert.equal(s.act(1,'home').completedTrips,0);
+});
+
+test('commute endpoints, corridor pickups and directions survive saving',()=>{
+  const s=setup();s.edit();
+  s.act(5,'add-stop',{name:'Fictional halfway stop',minutes:10,corridor:'Kharar corridor'});
+  const stop=s.act(2,'home').points.at(-1).id;
+  assert.equal(s.search(2,{a:stop,minute:500}).length,1);
+  s.act(2,'commute',{a:5,b:stop,minute:960,days:[1]});
+  assert.deepEqual(s.act(2,'home').commute,{a:5,b:stop,minute:960,days:[1]});
+  s.act(5,'meeting-point',{id:stop,instruction:'At the marked entrance'});
+  assert.ok(s.act(2,'home').meetingPoints.some(p=>p.instruction==='At the marked entrance'));
+  s.act(2,'privacy-request',{kind:'Correction',note:'Review my display name'});
+  assert.equal(s.act(5,'cases').cases[0].kind,'Privacy · Correction');
+});
+
+test('unboarded trips cannot earn completion and unanswered requests expire',()=>{
+  const s=setup();s.edit();s.request();s.doBooking(1,'accept');s.request(3);
+  s.db.prepare('UPDATE ride SET day=?').run(day(-1));
+  assert.throws(()=>s.doBooking(1,'complete'));
+  assert.equal(s.act(3,'home').bookings[0].status,'Expired');
+  assert.equal(s.act(1,'home').completedTrips,0);
 });

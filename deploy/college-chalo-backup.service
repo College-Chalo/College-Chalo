@@ -1,0 +1,13 @@
+[Unit]
+Description=Snapshot College Chalo on the operator backup volume
+RequiresMountsFor=/var/backups/college-chalo
+ConditionPathIsMountPoint=/var/backups/college-chalo
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/college-chalo
+UMask=0077
+ProtectSystem=strict
+ReadWritePaths=/var/backups/college-chalo /var/lib/college-chalo
+PrivateTmp=yes
+ExecStart=/usr/bin/node deploy/maintenance.mjs backup /var/lib/college-chalo/pilot.sqlite /var/backups/college-chalo

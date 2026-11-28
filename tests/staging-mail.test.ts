@@ -33,6 +33,10 @@ test('invited mail delivery, retry after provider error and online backup',async
   await assert.rejects(service.sendCode(member),/delivery failed/);
   await service.sendCode(member);
   const id=service.redeem(member,code);
+  db.prepare('INSERT INTO session VALUES(?,?,?)').run('test-session',id,Date.now()+60000);
+  process.env.PILOT_INVITED_EMAILS='review@example.test';
+  pilotService(db);
+  assert.equal(db.prepare('SELECT count(*) n FROM session WHERE member=?').get(id).n,0);
   await snapshot(path,destination);
   await assert.rejects(snapshot(path,destination),{code:'EEXIST'});
   const restored=new DatabaseSync(destination,{readOnly:true});

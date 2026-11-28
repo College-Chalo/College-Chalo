@@ -74,6 +74,9 @@ def run():
             click(rider, 'Find a ride')
             expect(rider.get_by_text('2 seats available')).to_be_visible()
             click(rider, 'Account')
+            rider.get_by_role('button', name='Swap pickup and destination').click()
+            rider.get_by_label('Pickup landmark').select_option('5')
+            rider.get_by_label('Destination', exact=True).select_option('1')
             rider.get_by_label('Mon', exact=True).check()
             rider.get_by_label('Fri', exact=True).check()
             rider.get_by_label('Usual pickup time').fill('09:10')
@@ -81,6 +84,8 @@ def run():
             expect(rider.get_by_label('Fri', exact=True)).to_be_checked()
             click(rider, 'Find a ride')
             expect(rider.get_by_label('Pickup time · IST')).to_have_value('09:10')
+            expect(rider.get_by_label('Pickup landmark')).to_have_value('5')
+            expect(rider.get_by_label('Destination', exact=True)).to_have_value('1')
             print('PASS desktop + 360px mobile, separate cookies, refresh, restart, cancellation')
         finally:
             browser.close()

@@ -6,6 +6,7 @@ const seed=fetch('./fictional.sqlite').then(async r=>{
   if(!r.ok)throw Error('Demo data could not load. Refresh to retry.');
   return new Uint8Array(await r.arrayBuffer());
 });
+const migration=fetch('./004.sql').then(r=>{if(!r.ok)throw Error('Refresh to update the demo.');return r.text();});
 const storage=new Promise((resolve,reject)=>{
   const open=indexedDB.open('college-chalo-demo-v1',1);
   open.onupgradeneeded=()=>open.result.createObjectStore('snapshots');
@@ -51,7 +52,7 @@ function dispatch(db,op,body){
 
 export async function request(path,options={}){
   try{
-    const [SQL,initial,cache]=await Promise.all([engine,seed,storage]);
+    const [SQL,initial,cache,upgrade]=await Promise.all([engine,seed,storage,migration]);
     const result=await new Promise((resolve,reject)=>{
       // Read and replace the snapshot inside one transaction so concurrent tabs share seat counts.
       const transaction=cache.transaction('snapshots','readwrite');
@@ -65,6 +66,7 @@ export async function request(path,options={}){
         try{
           db=new SQL.Database(read.result||initial);
           db.run('PRAGMA foreign_keys=ON');
+          if(db.exec('PRAGMA user_version')[0].values[0][0]===3)db.run(upgrade);
           if(!read.result){
             db.run('UPDATE ride SET day=? WHERE id=1',[day(1)]);
             db.run("UPDATE member SET driver_until=?,vehicle_until=? WHERE driver_until<>''",[day(365),day(365)]);

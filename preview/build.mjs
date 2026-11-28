@@ -10,9 +10,9 @@ const file=name=>new URL(name,output);
 const source=name=>new URL('../'+name,import.meta.url);
 async function engine(){
   if(process.env.SQL_JS_PATH)return readFile(process.env.SQL_JS_PATH);
-  const response=await fetch('https://api.github.com/repos/sql-js/sql.js/git/blobs/0591308eec88592b715086ec5fd8648076d2841f');
+  const response=await fetch('https://raw.githubusercontent.com/sql-js/sql.js/3067bdf1a0e292d5ad2bf2835358a5379fe878b4/dist/sql-asm.js');
   if(!response.ok)throw Error('Could not download pinned sql.js engine: '+response.status);
-  return Buffer.from((await response.json()).content,'base64');
+  return Buffer.from(await response.arrayBuffer());
 }
 const bytes=await engine();
 if(createHash('sha256').update(bytes).digest('hex')!=='324cef184b1de000194bcc8ef31b0d8d1e12f14c6c07a462db21f8eae1840e79')throw Error('Unexpected sql.js checksum');
@@ -20,6 +20,7 @@ await cp(source('static'),output,{recursive:true,filter:path=>!/(?:^|\/)pilot\.(
 await writeFile(file('sql-asm.js'),bytes);
 await copyFile(source('preview/sql-js-LICENSE.txt'),file('sql-js-LICENSE.txt'));
 await copyFile(source('preview/transport.js'),file('transport.js'));
+await copyFile(source('migrations/004.sql'),file('004.sql'));
 const domain=await readFile(source('domain.ts'),'utf8');
 await writeFile(file('domain.js'),stripTypeScriptTypes(domain).replace('./static/routes.js','./routes.js'));
 const html=await readFile(file('index.html'),'utf8');
