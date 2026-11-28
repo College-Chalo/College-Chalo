@@ -16,6 +16,7 @@ jobs:
       - run: python tests/browser.py
         env:
           MOBILE_PREVIEW: mobile-preview.png
+      - run: node preview/build.mjs && python tests/preview.py
       - uses: actions/upload-artifact@v4
         with:
           name: mobile-preview

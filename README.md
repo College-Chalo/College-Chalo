@@ -1,6 +1,10 @@
 # College - Chalo
 
-College - Chalo connects CU day scholars with students, faculty and staff already driving to campus. Members book a seat between a listed public stop and a named campus gate. The current release is a free, local classroom demo. Two independent sessions share one transactional database. All identities, verification records and boarding details are fictional. Stops and journey times are proposed.
+**Open the browser demo → [College Chalo](https://college-chalo-cu.agilecherry8.chatgpt.site)**
+
+Anyone with the link can try fictional profiles. Each browser keeps its own demo rides. To try both sides, open Meera in one tab and Simran in another tab of the same browser. In Meera’s **My trips**, edit the sample ride and select **All verified members** so Simran can request a seat. Use fictional details only.
+
+College - Chalo connects CU day scholars with students, faculty and staff already driving to campus. Members book a seat between a listed public stop and a named campus gate. The demo is free. The local Node.js version supports independent browser sessions sharing one database. All identities, verification records and boarding details are fictional. Stops and journey times are proposed.
 
 <img src="docs/mobile-preview.png" width="260" alt="Mobile ride search from Kharar Bus Stand to CU Gate No. 2">
 
@@ -97,3 +101,7 @@ Build checks TypeScript/JavaScript syntax. Node executes TypeScript directly. Au
 | static/app.js, static/en.js | Mobile UI, page templates and shared English labels. Translate the remaining template copy alongside the shared strings. |
 | static/*.svg | Editable symbol, wordmark, monochrome and favicon |
 | PILOT.md | Permissions, privacy, operating duties, alternatives, survey and scorecard |
+
+## Build the public browser demo
+
+Run `node preview/build.mjs` with Node.js 24, then serve `dist/` at the root of a static host. The build downloads a checksum-verified sql.js engine and creates a new database from fictional fixtures. To use a cached copy of the engine, set `SQL_JS_PATH`. The browser demo stores ride changes in IndexedDB and the active profile in each tab’s session storage.
