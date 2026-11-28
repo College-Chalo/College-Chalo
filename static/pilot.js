@@ -37,10 +37,11 @@ async function load(){
     title.textContent=request.email+' · '+request.role;item.append(title);
     const label=document.createElement('label'),adult=document.createElement('input');
     adult.type='checkbox';label.append(adult,'I confirmed the requested role and age 18+');item.append(label);
+    const display=input('Confirmed display name','text');display.control.maxLength=50;item.append(display.label);
     for(const decision of ['Approved','Rejected']){
       const button=document.createElement('button');button.textContent=decision==='Approved'?'Approve':'Reject';
       button.onclick=async()=>{
-        try{await api('pilot-decide',{id:request.id,decision,adultConfirmed:adult.checked});await load();el('status').textContent='Decision recorded.'}
+        try{await api('pilot-decide',{id:request.id,decision,adultConfirmed:adult.checked,displayName:display.control.value});await load();el('status').textContent='Decision recorded.'}
         catch(error){el('status').textContent=error.message}
       };
       item.append(button);

@@ -10,9 +10,18 @@ if(publicOrigin && (publicOrigin.protocol!=='https:' || publicOrigin.origin!==pr
 if(pilot && (process.env.NODE_ENV==='production'&&!publicOrigin || publicOrigin&&process.env.PILOT_TEST_MAILBOX))throw Error('Use HTTPS and real mail delivery for a hosted pilot.');
 const db=database(process.env.DB_PATH||(pilot?'data/pilot.sqlite':'data/college.sqlite'),demo,pilot);
 const auth=pilot?pilotService(db):null;
+if(auth){
+  let running=false;
+  setInterval(async()=>{
+    if(running)return;
+    running=true;
+    try{expirePending();await auth.alerts.drain();}catch{console.error('Pilot notification worker unavailable.');}
+    finally{running=false;}
+  },5000).unref();
+}
 const cookieName=pilot?(publicOrigin?'__Host-pilot_sid':'pilot_sid'):'sid';
 const attributes='; Path=/; HttpOnly; SameSite=Strict'+(publicOrigin?'; Secure':'');
-const {act,pickups}=service(db);
+const {act,pickups,expirePending}=service(db);
 const port=Number(process.env.PORT||3030);
 const host='127.0.0.1';
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
@@ -26,6 +35,9 @@ createServer(async(req,res)=>{
   try{
     check(['localhost:'+port,host+':'+port,publicOrigin?.host].includes(req.headers.host||''),'Local access only.');
     const path=req.url||'/';
+    if(pilot&&req.method==='GET'&&path==='/healthz'){
+      db.prepare('SELECT 1 FROM setting').get();send(200,{ok:true});return;
+    }
     if(req.method==='GET'&&!path.startsWith('/api/')){
       const file=path==='/'?(pilot?'pilot.html':'index.html'):pilot&&path==='/rides'?'index.html':path.slice(1);
       if(!files.has(file)&&!(pilot&&['pilot.html','pilot.js'].includes(file))){send(404,{});return}
@@ -43,12 +55,18 @@ createServer(async(req,res)=>{
     }
     check(req.method==='POST'&&path.startsWith('/api/')&&req.headers['content-type']==='application/json');
     if(req.headers.origin)check(req.headers.origin===(publicOrigin?.origin||'http://'+req.headers.host));
-    const op=path.slice(5),key=['login','pilot-send','pilot-redeem'].includes(op)?'login':'api';
-    const rate=attempts.get(key);
-    if(!rate||rate.end<Date.now())attempts.set(key,{count:1,end:Date.now()+60000});
-    else if(++rate.count>(key==='login'?40:600)){send(429,{error:'Please try again in a minute.'});return}
+    const op=path.slice(5);
     let body='';for await(const chunk of req){body+=chunk.toString();check(body.length<8192)}
     const v=JSON.parse(body||'{}'),raw=(req.headers.cookie||'').match(new RegExp('(?:^|; *)'+cookieName+'=([a-f0-9]{64})(?:;|$)'))?.[1]||'';
+    const authOp=['login','pilot-send','pilot-redeem'].includes(op);
+    const sessionKey=raw&&db.prepare('SELECT member FROM session WHERE hash=? AND expires>?').get(digest(raw),Date.now());
+    const key=authOp?'auth:'+digest(String(v.email??v.id??'').trim().toLowerCase()):'api:'+String(sessionKey?.member??'guest');
+    const now=Date.now();
+    if(attempts.size>=5000)for(const [k,entry] of attempts)if(entry.end<=now)attempts.delete(k);
+    const rate=attempts.get(key);
+    if(!rate&&attempts.size>=5000){send(429,{error:'Please try again in a minute.'});return}
+    if(!rate||rate.end<=now)attempts.set(key,{count:1,end:now+60000});
+    else if(++rate.count>(authOp?20:120)){send(429,{error:'Please try again in a minute.'});return}
     if(auth&&op==='pilot-send'){await auth.sendCode(v.email);send(200,{});return}
     if(auth&&['accounts','login','onboard','verify'].includes(op)){send(403,{error:'Use pilot verification.'});return}
     if((demo&&op==='login')||(auth&&op==='pilot-redeem')){

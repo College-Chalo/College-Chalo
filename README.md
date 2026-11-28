@@ -111,3 +111,7 @@ Build checks TypeScript/JavaScript syntax. Node executes TypeScript directly. Au
 ## Build the public browser demo
 
 Run `node preview/build.mjs` with Node.js 24, then serve `dist/` at the root of a static host. The build downloads a checksum-verified sql.js engine and creates a new database from fictional fixtures. To use a cached copy of the engine, set `SQL_JS_PATH`. The browser demo stores ride changes in IndexedDB and the active profile in each tab’s session storage.
+
+### January pilot rehearsal
+
+Passengers confirm boarding after driver arrival. Accepted bookings show the meeting instruction and configured duty contact. The pilot can email booking updates, save the usual commute in either direction and accept private data requests. The moderator desk can revoke approvals, handle onboard cases, configure meeting instructions and review aggregate search demand. See the [operator rehearsal](deploy/STAGING.md#operator-rehearsal) for configuration and the checks requiring real infrastructure.

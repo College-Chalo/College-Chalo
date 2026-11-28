@@ -1,3 +1,4 @@
+import {bookingAlerts} from './alerts.ts';
 import {createHash,randomBytes} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {mkdir,writeFile} from 'node:fs/promises';
@@ -23,6 +24,8 @@ export function pilotService(db:DatabaseSync){
     throw Error('Configure pilot domains, reviewers and one permitted mail delivery method.');
   invites.forEach(email);
   reviewers.forEach(email);
+  const moderators=list('PILOT_MODERATORS');
+  moderators.forEach(email);
   db.exec(`
     CREATE TABLE IF NOT EXISTS pilot_identity(member INTEGER PRIMARY KEY REFERENCES member,email TEXT NOT NULL UNIQUE);
     CREATE TABLE IF NOT EXISTS pilot_code(email TEXT PRIMARY KEY,hash TEXT NOT NULL,issued INTEGER NOT NULL,expires INTEGER NOT NULL);
@@ -30,29 +33,28 @@ export function pilotService(db:DatabaseSync){
       role TEXT NOT NULL CHECK(role IN ('Student','Faculty','Staff')),status TEXT NOT NULL DEFAULT 'Pending',
       requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,reviewer INTEGER REFERENCES pilot_identity(member),decided_at TEXT);
     CREATE UNIQUE INDEX IF NOT EXISTS pending_role ON role_request(member) WHERE status='Pending';`);
+  // Only configured, role-approved pilot identities receive moderator controls.
+  const syncModerators=()=>{
+    db.exec('UPDATE member SET mod=0 WHERE mod<>0 AND id IN (SELECT member FROM pilot_identity)');
+    for(const address of moderators)db.prepare('UPDATE member SET mod=1 WHERE affiliation=1 AND id=(SELECT member FROM pilot_identity WHERE email=?)').run(address);
+  };
+  transaction(syncModerators);
   const driving=drivingReviews(db);
   const digest=(code:string)=>createHash('sha256').update(code).digest('hex');
   function transaction<T>(fn:()=>T){
     db.exec('BEGIN IMMEDIATE');
     try{const result=fn();db.exec('COMMIT');return result}catch(error){db.exec('ROLLBACK');throw error}
   }
-  async function sendCode(value:unknown){
-    const address=email(value),code=randomBytes(12).toString('hex'),now=Date.now();
-    const inserted=db.prepare(`INSERT INTO pilot_code VALUES(?,?,?,?) ON CONFLICT(email) DO UPDATE
-      SET hash=excluded.hash,issued=excluded.issued,expires=excluded.expires WHERE pilot_code.issued<=?`)
-      .run(address,digest(code),now,now+10*60000,now-60000);
-    if(!inserted.changes)return;
-    const message='To: '+address+'\nSubject: College Chalo sign-in code\n\n'+code+'\n\nExpires in 10 minutes.\n';
-    try{
+  async function deliver(address:string,subject:string,text:string,key:string){
+    const message='To: '+address+'\nSubject: '+subject+'\n\n'+text+'\n';
       if(mailbox){
         await mkdir(mailbox,{recursive:true,mode:0o700});
         await writeFile(join(mailbox,randomBytes(16).toString('hex')+'.eml'),message,{mode:0o600,flag:'wx'});
       }else if(resend){
         const response=await fetch('https://api.resend.com/emails',{
           method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
-          headers:{Authorization:'Bearer '+resend,'Content-Type':'application/json'},
-          body:JSON.stringify({from:sender,to:[address],subject:'College Chalo sign-in code',
-            text:code+'\n\nExpires in 10 minutes.'})
+          headers:{Authorization:'Bearer '+resend,'Content-Type':'application/json',...(key?{'Idempotency-Key':key}:{})},
+          body:JSON.stringify({from:sender,to:[address],subject,text})
         });
         if(!response.ok)throw Error('Mail delivery failed.');
       }else await new Promise<void>((resolve,reject)=>{
@@ -61,6 +63,19 @@ export function pilotService(db:DatabaseSync){
         child.on('close',status=>status===0?resolve():reject(Error('Mail delivery failed.')));
         child.stdin.end(message);
       });
+  }
+  db.exec(`CREATE TRIGGER IF NOT EXISTS invalidate_pending_driving AFTER UPDATE OF driver_until,vehicle_until,suspended ON member
+    BEGIN UPDATE driving_review SET status='Replaced' WHERE member=NEW.id AND status='Pending' AND
+      (NEW.suspended=1 OR (kind='Driver' AND OLD.driver_until<>'' AND NEW.driver_until='') OR
+       (kind='Vehicle' AND OLD.vehicle_until<>'' AND NEW.vehicle_until='')); END;`);
+  const alerts=bookingAlerts(db,deliver,process.env.PILOT_ORIGIN||'');
+  async function sendCode(value:unknown){
+    const address=email(value),code=randomBytes(12).toString('hex'),now=Date.now();
+    const inserted=db.prepare(`INSERT INTO pilot_code VALUES(?,?,?,?) ON CONFLICT(email) DO UPDATE
+      SET hash=excluded.hash,issued=excluded.issued,expires=excluded.expires WHERE pilot_code.issued<=?`)
+      .run(address,digest(code),now,now+10*60000,now-60000);
+    if(!inserted.changes)return;
+    try{await deliver(address,'College Chalo sign-in code',code+'\n\nExpires in 10 minutes.','');
     }catch(error){db.prepare('DELETE FROM pilot_code WHERE email=? AND hash=?').run(address,digest(code));throw error}
   }
   function redeem(value:unknown,code:unknown){
@@ -106,9 +121,14 @@ export function pilotService(db:DatabaseSync){
         check(v.adultConfirmed===true,'Check the adult eligibility before approval.');
         db.prepare('UPDATE member SET role=?,affiliation=1,adult=1 WHERE id=?').run(request.role,request.member);
       }
+      if(v.decision==='Approved'){
+        const display=String(v.displayName??'').trim();
+        if(display){check(display.length<=50,'Choose a shorter display name.');db.prepare('UPDATE member SET name=? WHERE id=?').run(display,request.member);}
+        syncModerators();
+      }
       db.prepare('UPDATE role_request SET status=?,reviewer=?,decided_at=CURRENT_TIMESTAMP WHERE id=?').run(v.decision,id,v.id);
       return {};
     });
   }
-  return {sendCode,redeem,identity,handle};
+  return {sendCode,redeem,identity,handle,alerts};
 }

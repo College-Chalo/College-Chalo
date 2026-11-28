@@ -1,0 +1,7 @@
+ALTER TABLE commute ADD COLUMN a INTEGER;
+ALTER TABLE commute ADD COLUMN b INTEGER;
+CREATE TABLE meeting_point(stop INTEGER PRIMARY KEY, instruction TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+ALTER TABLE pickup ADD COLUMN corridor TEXT NOT NULL DEFAULT '';
+UPDATE pickup SET corridor='Kharar corridor' WHERE id IN (0,1);
+PRAGMA user_version=4;
+CREATE TABLE search_day(day TEXT PRIMARY KEY, searches INTEGER NOT NULL, matched INTEGER NOT NULL);
