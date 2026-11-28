@@ -93,3 +93,5 @@ export PILOT_VEHICLE_EVIDENCE="Match the fictional boarding identifier and check
 The pilot stores instructions and reviewer attestations. Evidence is checked outside the app. An unset instruction disables new requests of that kind. Each new request takes a snapshot of the current instructions.
 
 **Decisions for the CU operator.** Confirm the evidence and acceptable sources for each check, who may review it, how to identify a vehicle to passengers, how to choose expiry dates and handle renewals, and how to retain and delete review records. Define the process for urgent suspension, revocation and notifying affected passengers before admitting real drivers.
+
+For the invite-only HTTPS staging deployment, email delivery and backup/restore rehearsal, see [Private staging](deploy/STAGING.md).

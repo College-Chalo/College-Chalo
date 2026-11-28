@@ -13,6 +13,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install playwright==1.56.0 && python -m playwright install --with-deps chromium
+      - run: python tests/staging.py
       - run: python tests/browser.py
         env:
           MOBILE_PREVIEW: mobile-preview.png

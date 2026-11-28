@@ -1,0 +1,22 @@
+[Unit]
+Description=College Chalo private staging pilot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=college-chalo
+StateDirectoryMode=0700
+WorkingDirectory=/opt/college-chalo
+EnvironmentFile=/etc/college-chalo/pilot.env
+ExecStart=/usr/bin/env APP_ENV=pilot NODE_ENV=production PILOT_INVITE_ONLY=1 DB_PATH=/var/lib/college-chalo/pilot.sqlite /usr/bin/node server.ts
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
