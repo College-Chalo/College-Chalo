@@ -56,3 +56,22 @@ Suggested owners: **Shreyansh** coordinates permissions, driver recruitment and 
 | Pickup reliability and fit | Count pickups within the agreed time tolerance and arrivals before 08:30; ask about missed classes and fallback transport. |
 
 Review counts daily and publish only aggregates that avoid identifying a small subgroup. Stop for a critical safety incident or missing staffed coverage. At the end, compare eligible demand with seat supply and repeat usage before recruiting another corridor.
+
+## Member sign-in and role review
+
+Run with Node 24 from the repository root. The following starts a loopback-only pilot with fictional addresses and an operator-readable test mailbox. Each delivered message is a separate file under the ignored data directory.
+
+```sh
+APP_ENV=pilot DB_PATH=data/pilot.sqlite \
+PILOT_EMAIL_DOMAINS=campus.test PILOT_REVIEWERS=review@campus.test \
+PILOT_TEST_MAILBOX=data/test-mailbox npm start
+```
+
+1. Open **http://127.0.0.1:3030**. Enter `rider@campus.test` and select **Send sign-in code**. Copy the code from the matching local message into the same form. Each code lasts ten minutes and works once. After one minute, sending again replaces the previous code.
+2. The member page shows the verified mailbox. Request **Student**. While the request is pending, the ride API denies access.
+3. In a private window sign in as `review@campus.test` using its own message. The reviewer sees the pending request. After checking the campus role and adult eligibility against authorized records, tick the confirmation and approve, or reject. Reviewers cannot decide their own requests. Each decision retains the request, reviewing member and UTC timestamp in SQLite.
+4. In the rider's window select **Refresh status**, then **Open rides**. A rejected member sees the decision and can submit a new request. Role approval grants passenger eligibility. A driver still needs independent dated driver and vehicle approvals in their member record. This release does not provide a pilot driver-verification workflow or seed a ride. The booking integration test uses independently approved driver fixtures.
+
+For hosted delivery, configure an HTTPS reverse proxy to the loopback server, set `APP_ENV=pilot`, `NODE_ENV=production`, `PILOT_ORIGIN=https://your-pilot-host`, and use `PILOT_SENDMAIL=/usr/sbin/sendmail` with an operator-configured mail relay **in place of** the test mailbox. Set `PILOT_EMAIL_DOMAINS` to a comma-separated list of exact CU-approved domains and `PILOT_REVIEWERS` to individually designated addresses in those domains. Restart after configuration changes. No CU domain, reviewer or mail relay is preconfigured. Mailbox ownership alone confers no campus role.
+
+Use a dedicated pilot hostname and database. The server refuses to open a classroom database in pilot mode or a pilot database in classroom mode. It stores code and session digests. Hosted sessions use secure, HTTP-only cookies. Keep development mailbox files local and remove them after the walkthrough. The public static demo continues to use fictional profiles and browser storage.
