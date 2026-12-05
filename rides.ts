@@ -2,7 +2,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync,mkdirSync} from 'node:fs';
 import {dirname} from 'node:path';
 
-import {day,service as createService} from './domain.ts';
+import {day,service as createService,type Launch} from './domain.ts';
 export {day,check,roles,roleList,filters} from './domain.ts';
 export function database(path:string,seed=true,pilot=false){
   mkdirSync(dirname(path),{recursive:true});
@@ -31,10 +31,11 @@ export function database(path:string,seed=true,pilot=false){
     if(db.prepare('PRAGMA user_version').get()!.user_version===2)db.exec(readFileSync(new URL('./migrations/003.sql',import.meta.url),'utf8'));
     if(db.prepare('PRAGMA user_version').get()!.user_version===3)db.exec(readFileSync(new URL('./migrations/004.sql',import.meta.url),'utf8'));
     if(db.prepare('PRAGMA user_version').get()!.user_version===4)db.exec(readFileSync(new URL('./migrations/005.sql',import.meta.url),'utf8'));
+    if(db.prepare('PRAGMA user_version').get()!.user_version===5)db.exec(readFileSync(new URL('./migrations/006.sql',import.meta.url),'utf8'));
     db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');db.close();throw e}
   return db;
 }
-export function service(db:DatabaseSync){
-  return createService(db,{contact:process.env.CAMPUS_SUPPORT||'',hours:process.env.SUPPORT_HOURS||''});
+export function service(db:DatabaseSync,launch?:Launch){
+  return createService(db,{contact:process.env.CAMPUS_SUPPORT||'',hours:process.env.SUPPORT_HOURS||''},launch);
 }

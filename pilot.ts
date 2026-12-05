@@ -7,7 +7,7 @@ import type {DatabaseSync} from 'node:sqlite';
 import {drivingReviews} from './driving.ts';
 import {roles,check} from './domain.ts';
 
-export function pilotService(db:DatabaseSync){
+export function pilotService(db:DatabaseSync,launch=false){
   const list=(key:string)=>new Set((process.env[key]||'').toLowerCase().split(',').map(v=>v.trim()).filter(Boolean));
   const domains=list('PILOT_EMAIL_DOMAINS'), reviewers=list('PILOT_REVIEWERS');
   const mailbox=process.env.PILOT_TEST_MAILBOX, mailer=process.env.PILOT_SENDMAIL;
@@ -46,7 +46,7 @@ export function pilotService(db:DatabaseSync){
       if(!admitted(String(identity.email)))revoke.run(identity.member);
     }
   });
-  const driving=drivingReviews(db);
+  const driving=drivingReviews(db,launch);
   const digest=(code:string)=>createHash('sha256').update(code).digest('hex');
   function transaction<T>(fn:()=>T){
     db.exec('BEGIN IMMEDIATE');
@@ -101,7 +101,7 @@ export function pilotService(db:DatabaseSync){
     });
   }
   function identity(id:number){
-    return db.prepare('SELECT i.email,m.role,m.affiliation,m.suspended FROM pilot_identity i JOIN member m ON m.id=i.member WHERE m.id=?').get(id);
+    return db.prepare('SELECT i.email,m.role,m.affiliation,m.adult,m.suspended FROM pilot_identity i JOIN member m ON m.id=i.member WHERE m.id=?').get(id);
   }
   function handle(id:number,op:string,v:any){
     const user=identity(id);
@@ -119,6 +119,7 @@ export function pilotService(db:DatabaseSync){
     if(op==='pilot-request-driving')return transaction(()=>driving.request(id,v));
     check(reviewer,'Access unavailable.');
     if(op==='pilot-driving-queue')return driving.queue(id);
+    if(op==='pilot-driving-photo')return driving.photo(id,v.id);
     if(op==='pilot-decide-driving')return transaction(()=>driving.decide(id,v));
     if(op==='pilot-queue')return db.prepare(`SELECT r.id,r.role,i.email,r.requested_at FROM role_request r JOIN pilot_identity i
       ON i.member=r.member WHERE r.status='Pending' AND r.member<>? ORDER BY r.id`).all(id);
@@ -139,5 +140,5 @@ export function pilotService(db:DatabaseSync){
       return {};
     });
   }
-  return {sendCode,redeem,identity,handle,alerts};
+  return {sendCode,redeem,identity,handle,alerts,sendSafety:deliver};
 }
