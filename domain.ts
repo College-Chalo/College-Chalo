@@ -3,6 +3,8 @@ export const roles=['Student','Faculty','Staff'];
 import {stops,campusGates,scheduledDates} from './static/routes.js';
 const driverPreferences=['Any','Woman driver','Man driver','Women-only ride'];
 const vehicleTypes=['Car','Bike','Unspecified'];
+const launchCorridor='Corridor A';
+export type Launch={facultyStudents:boolean};
 function passengerRoles(u:any,values:any){
   const selected=roleList(values);
   check(roles.includes(u.role)&&(!values?.length||selected.every(role=>role===u.role)),'Choose your own campus community for your ride.');
@@ -40,14 +42,20 @@ export function filters(v:any,user:any){
   check(driverPreferences.includes(v.gender)&&(v.gender!=='Women-only ride'||user.declaration==='Woman'));
   return {...route(v),width:number(v.width,0,240),roles:roleList(v.roles),gender:v.gender};
 }
-export function service(db:DatabaseSync, support={contact:"",hours:""}){
+export function service(db:DatabaseSync, support={contact:"",hours:""},launch?:Launch){
   const one=(sql:string,...args:any[])=>db.prepare(sql).get(...args) as any;
   const all=(sql:string,...args:any[])=>db.prepare(sql).all(...args) as any[];
   const run=(sql:string,...args:any[])=>db.prepare(sql).run(...args);
-  const pickups=()=>all('SELECT * FROM pickup ORDER BY id');
+  const pickups=()=>launch
+    ?all('SELECT * FROM pickup WHERE corridor=? ORDER BY id',launchCorridor)
+    :all('SELECT * FROM pickup ORDER BY id');
+  const location=(id:number)=>one('SELECT * FROM stop_location WHERE stop=?',id);
   function enabledRoute(a:number,b:number){
-    const stop=campusGates.includes(a)?b:campusGates.includes(b)?a:null;
-    return stop!==null&&!!one('SELECT 1 FROM pickup WHERE id=? AND enabled=1',stop);
+    const gate=campusGates.includes(a)?a:campusGates.includes(b)?b:null;
+    if(gate===null)return false;
+    const stop=gate===a?b:a;
+    const point=one('SELECT * FROM pickup WHERE id=? AND enabled=1',stop);
+    return !!point&&(!launch||(point.corridor===launchCorridor&&point.minutes>0&&!!location(stop)&&!!location(gate)));
   }
   function minutesBetween(a:number,b:number){
     const distance=(id:number)=>Number(one('SELECT minutes FROM pickup WHERE id=?',id)?.minutes??0);
@@ -71,7 +79,7 @@ export function service(db:DatabaseSync, support={contact:"",hours:""}){
   const free=(id:number)=>ride(id).capacity-one("SELECT count(*) n FROM booking WHERE ride=? AND status='Accepted'",id).n;
   const blocked=(a:number,b:number)=>!!one('SELECT 1 FROM block WHERE (actor=? AND other=?) OR (actor=? AND other=?)',a,b,b,a);
   const valid=(u:any)=>u&&u.mail&&u.affiliation&&u.adult&&!u.suspended&&roles.includes(u.role);
-  const approved=(u:any,date:string)=>valid(u)&&u.driver_until>=date&&u.vehicle_until>=date;
+  const approved=(u:any,date:string)=>valid(u)&&u.driver_until>=date&&u.vehicle_until>=date&&(!launch||!!u.vehicle_photo);
   const future=(r:any)=>Date.parse(r.day+'T00:00:00+05:30')+r.minute*60000>Date.now();
   const paused=()=>!!one('SELECT paused FROM setting').paused;
   const notes=(u:number,msg:string)=>run('INSERT INTO notice(member,message) VALUES(?,?)',u,msg);
@@ -83,6 +91,14 @@ export function service(db:DatabaseSync, support={contact:"",hours:""}){
     run('UPDATE booking SET status=? WHERE id=?',status,b.id);
     for(const u of [ride(b.ride).driver,b.passenger])notes(u,'Booking #'+b.id+' · '+status);
   }
+  function compatible(driver:any,passenger:any){
+    if(roles.includes(driver.role)&&driver.role===passenger.role)return true;
+    if(!launch)return false;
+    if((driver.role==='Faculty'&&passenger.role==='Staff')||(driver.role==='Staff'&&passenger.role==='Faculty'))return true;
+    return launch.facultyStudents&&driver.role==='Faculty'&&driver.carry_students===1&&passenger.role==='Student';
+  }
+  const requestedFilters=(v:any,u:any)=>filters(launch?{...v,width:15}:v,u);
+  const offeredRoles=(u:any,v:any)=>launch?u.role:passengerRoles(u,v).join(',');
   function eligible(r:any,p:any,f:any,seats=confirmed(r.id)){
     const d=member(r.driver),towardCampus=campusGates.includes(r.b);
     const origin=towardCampus?r.a:r.b,requested=towardCampus?f.a:f.b;
@@ -91,13 +107,14 @@ export function service(db:DatabaseSync, support={contact:"",hours:""}){
       WHERE outerStop.id=? AND innerStop.id=?`,origin,requested);
     const pickup=r.minute+minutesBetween(r.a,f.a);
     return !r.closed&&future(r)&&valid(p)&&approved(d,r.day)&&d.id!==p.id&&!blocked(d.id,p.id)
-      &&d.role===p.role&&f.roles.includes(d.role)&&seats.every(b=>b.role===d.role)
+      &&(!launch||r.vehicle_type==='Car')
+      &&compatible(d,p)&&(launch||f.roles.includes(d.role))&&seats.every(b=>compatible(d,b))
       &&genderMatch(r,d,p,f,seats)&&enabledRoute(r.a,r.b)&&enabledRoute(f.a,f.b)
       &&includesStop
       &&!scheduledConflict(p.id,r.day,pickup,pickup+minutesBetween(f.a,f.b),r.id)
       &&(campusGates.includes(r.a)?r.a===f.a:r.b===f.b)
       &&r.day===f.day
-      &&Math.abs(f.minute-pickup)<=f.width
+      &&Math.abs(f.minute-pickup)<=(launch?15:f.width)
       &&!seats.some(b=>blocked(b.passenger,p.id));
   }
   function quote(a:number,b:number){
@@ -109,19 +126,51 @@ export function service(db:DatabaseSync, support={contact:"",hours:""}){
     const womenOnly=d.declaration==='Woman'&&(r.audience==='Woman'||seats.some(b=>b.womenOnly));
     return {...r,roles:d.role,verified:one('SELECT verified FROM reference_fare WHERE a=? AND b=?',r.a,r.b)?.verified??null,
       women:Number(womenOnly),womenOnly,estimate:quote(r.a,r.b),ordinal:one('SELECT ordinal FROM completed_trip WHERE ride=?',r.id)?.ordinal??null,
-      driverName:d.name,driverRole:d.role,driverGender:visibleGender(d),vehicleType:r.vehicle_type,seats:r.capacity-seats.length,seatGenders};
+      driverName:d.name,driverRole:d.role,driverGender:visibleGender(d),vehicleType:r.vehicle_type,seats:r.capacity-seats.length,seatGenders,
+      costShare:r.cost_share,carryStudents:!!launch?.facultyStudents&&d.role==='Faculty'&&d.carry_students===1};
+  }
+  function requestRide(u:any,r:any,f:any,series:number|null=null){
+    check(r&&!paused()&&eligible(r,u,f));
+    if(active(r.id).some(b=>b.passenger===u.id))return;
+    check(free(r.id)>0);
+    const result=run("INSERT INTO booking(ride,passenger,filters,status,quoted_rupees,cost_share,request_series) VALUES(?,?,?,'Pending',?,?,?)",
+      r.id,u.id,JSON.stringify(f),launch?null:quote(f.a,f.b),launch?r.cost_share:null,series);
+    notes(r.driver,'A seat request is ready to review.');
+    return Number(result.lastInsertRowid);
+  }
+  function acceptBooking(u:any,b:any){
+    const r=ride(b.ride),passenger=member(b.passenger);
+    check(u.id===r.driver&&passenger&&compatible(u,passenger));
+    if(b.status==='Accepted')return;
+    const seats=confirmed(r.id),f=JSON.parse(b.filters);
+    check(b.status==='Pending'&&!paused()&&seats.length<r.capacity&&eligible(r,passenger,f,seats));
+    const seat=Array.from({length:r.capacity},(_,i)=>i+1).find(slot=>!seats.some(b=>b.seat===slot));
+    check(seat);
+    check(!launch||!b.cost_share||u.upi,'Choose a UPI ID in Account before accepting a cost share.');
+    run('UPDATE booking SET seat=?,payee_upi=? WHERE id=?',seat,launch&&b.cost_share?u.upi:null,b.id);
+    change(b,'Accepted');
+    const updatedSeats=confirmed(r.id);
+    for(const pending of active(r.id)){
+      if(pending.status==='Pending'&&!genderMatch(r,u,member(pending.passenger),JSON.parse(pending.filters),updatedSeats))change(pending,'Unavailable');
+    }
   }
   function operate(u:any,op:string,v:any):any{
     const id=v.id??0;
     if(op==='home'){
-      const {defaults,vehicle,...rest}=u;
+      const {defaults,vehicle,vehicle_photo,...rest}=u;
       const bookings=all('SELECT b.* FROM booking b JOIN ride r ON r.id=b.ride WHERE b.passenger=? OR r.driver=? ORDER BY b.id DESC',u.id,u.id).map(b=>{
         const r=ride(b.ride),d=member(r.driver),mine=u.id===d.id,f=JSON.parse(b.filters);
-        return {ride:r.id,arrived:b.arrived,boarded:b.boarded,estimate:b.quoted_rupees,id:b.id,status:b.status,mine,other:mine?member(b.passenger).name:d.name,a:f.a,b:f.b,day:r.day,minute:r.minute+minutesBetween(r.a,f.a),vehicle:b.status==='Accepted'?d.vehicle:null};
+        const accepted=b.status==='Accepted';
+        return {ride:r.id,arrived:b.arrived,boarded:b.boarded,estimate:b.quoted_rupees,id:b.id,status:b.status,mine,other:mine?member(b.passenger).name:d.name,a:f.a,b:f.b,day:r.day,minute:r.minute+minutesBetween(r.a,f.a),vehicle:accepted?d.vehicle:null,
+          costShare:b.cost_share,upi:!mine&&(accepted||b.status==='Completed')?b.payee_upi:null,vehiclePhoto:launch&&accepted&&d.vehicle_photo?'/vehicle-photo/'+b.id:null,
+          requestSeries:b.request_series};
       });
-      const labels=[...stops];for(const point of pickups())labels[point.id]=point.name;
+      const labels=[...stops];for(const point of all('SELECT id,name FROM pickup'))labels[point.id]=point.name;
       const saved=one('SELECT days,minute,a,b FROM commute WHERE member=?',u.id);
-      return {meetingPoints:all('SELECT * FROM meeting_point'),points:pickups(),commute:saved?{days:JSON.parse(saved.days),minute:saved.minute,...(saved.a!=null?{a:saved.a,b:saved.b}:{})}:null,completedTrips:one('SELECT count(*) AS n FROM completed_trip WHERE driver=?',u.id).n,user:{...rest,defaults:JSON.parse(defaults)},offers:all('SELECT * FROM ride WHERE driver=? ORDER BY id DESC',u.id).map(r=>{
+      const completedTrips=one('SELECT count(*) AS n FROM completed_trip WHERE driver=?',u.id).n;
+      const completedRides=completedTrips+one("SELECT count(*) AS n FROM booking WHERE passenger=? AND status='Completed'",u.id).n;
+      return {launch:!!launch,facultyStudents:!!launch?.facultyStudents,configuredGates:launch?campusGates.filter(id=>location(id)):campusGates,
+        meetingPoints:all('SELECT * FROM meeting_point'),points:pickups(),commute:saved?{days:JSON.parse(saved.days),minute:saved.minute,...(saved.a!=null?{a:saved.a,b:saved.b}:{})}:null,completedTrips,completedRides,user:{...rest,vehicle_ready:!launch||!!vehicle_photo,defaults:JSON.parse(defaults)},offers:all('SELECT * FROM ride WHERE driver=? ORDER BY id DESC',u.id).map(r=>{
         const amounts=one("SELECT count(*) AS passengers,count(quoted_rupees) AS priced,sum(quoted_rupees) AS total FROM booking WHERE ride=? AND status='Completed'",r.id);
         return {...card(r),completedPassengers:amounts.passengers,gross:amounts.passengers===amounts.priced?amounts.total:null};
       }),bookings,notices:all('SELECT message FROM notice WHERE member=? ORDER BY id DESC LIMIT 30',u.id),paused:paused(),tomorrow:day(1),stops:labels,roles,support:support.contact,hours:support.hours};
@@ -158,9 +207,26 @@ export function service(db:DatabaseSync, support={contact:"",hours:""}){
       return;
     }
     if(op==='defaults'){
-      const prefs={drivers:[u.role],passengers:passengerRoles(u,v.passengers),gender:v.gender,audience:passengerAudience(v)};
+      const prefs={drivers:[u.role],passengers:launch?[u.role]:passengerRoles(u,v.passengers),gender:v.gender,audience:passengerAudience(v)};
       check(driverPreferences.includes(prefs.gender)&&(u.declaration==='Woman'||prefs.gender!=='Women-only ride'));
       run('UPDATE member SET defaults=? WHERE id=?',JSON.stringify(prefs),u.id);return;
+    }
+    if(launch&&op==='student-carry'){
+      check(launch.facultyStudents&&valid(u)&&u.role==='Faculty'&&typeof v.value==='boolean','Access unavailable.');
+      if(!v.value){
+        const studentBookings=all(`SELECT b.*,r.day,r.minute FROM booking b JOIN ride r ON r.id=b.ride
+          JOIN member m ON m.id=b.passenger WHERE r.driver=? AND m.role='Student' AND r.closed=0
+          AND b.status IN ('Pending','Accepted') AND r.day>=?`,u.id,day()).filter(future);
+        check(!studentBookings.some(b=>b.status==='Accepted'),'An accepted booking relies on your student opt-in. Cancel it before changing this preference.');
+        for(const b of studentBookings)change(b,'Unavailable');
+      }
+      run('UPDATE member SET carry_students=? WHERE id=?',Number(v.value),u.id);return;
+    }
+    if(launch&&op==='upi'){
+      check(valid(u)&&typeof v.address==='string','Choose a valid UPI ID.');
+      const address=v.address.trim();
+      check(!address||(address.length<=100&&/^[a-z0-9][a-z0-9._-]*@[a-z0-9][a-z0-9.-]*$/i.test(address)),'Choose a valid UPI ID.');
+      run('UPDATE member SET upi=? WHERE id=?',address,u.id);return;
     }
     if(op==='commute'){
       const days=weekdays(v.days),minute=number(v.minute,0,1439);
@@ -169,26 +235,35 @@ export function service(db:DatabaseSync, support={contact:"",hours:""}){
         SET days=excluded.days,minute=excluded.minute,a=coalesce(excluded.a,commute.a),b=coalesce(excluded.b,commute.b)`,u.id,JSON.stringify(days),minute,v.a??null,v.b??null);return;
     }
     if(op==='search'){
-      const f=filters(v,u);check(enabledRoute(f.a,f.b),'Choose an open pickup and campus gate.');
+      const f=requestedFilters(v,u);check(enabledRoute(f.a,f.b),'Choose an open pickup and campus gate.');
       if(paused())return [];
       const matches=all('SELECT * FROM ride WHERE day=? AND closed=0',f.day).filter(r=>eligible(r,u,f)&&free(r.id)>0&&!active(r.id).some(b=>b.passenger===u.id)).map(r=>({...card(r),verified:one('SELECT verified FROM reference_fare WHERE a=? AND b=?',f.a,f.b)?.verified??null,estimate:quote(f.a,f.b)}));
       if(v.submitted===true)run(`INSERT INTO search_day VALUES(?,1,?) ON CONFLICT(day) DO UPDATE SET searches=searches+1,matched=matched+excluded.matched`,day(),Number(matches.length>0));
       return matches;
     }
     if(op==='offer'||op==='edit'){
-      check(!paused()&&valid(u));const rolesCsv=passengerRoles(u,v.roles).join(','),audience=passengerAudience(v),women=Number(audience==='Woman'&&u.declaration==='Woman');
+      check(!paused()&&valid(u));const rolesCsv=offeredRoles(u,v.roles),audience=passengerAudience(v),women=Number(audience==='Woman'&&u.declaration==='Woman');
       if(op==='offer'){
         const f=route(v);check(enabledRoute(f.a,f.b),'Choose an open pickup and campus gate.');check(future(f)&&approved(u,f.day)&&f.minute+minutesBetween(f.a,f.b)<1440);
-        const vehicleType=v.vehicleType??'Unspecified';
-        check(vehicleTypes.includes(vehicleType),'Choose a valid vehicle type.');
+        const vehicleType=v.vehicleType??(launch?'Car':'Unspecified');
+        check(launch?vehicleType==='Car':vehicleTypes.includes(vehicleType),'Choose a valid vehicle type.');
         const capacity=number(v.capacity,1,4);
         check(vehicleType!=='Bike'||capacity===1,'Choose one passenger seat for a bike.');
         const weeks=number(v.weeks??1,1,4);
         const days=weekdays(v.days??[new Date(f.day+'T00:00Z').getUTCDay()]);
-        for(const date of scheduledDates(f.day,weeks,days)){
+        const costShare=launch&&v.costShare!=null?number(v.costShare,0,10000)||null:null;
+        check(!costShare||u.upi,'Choose a UPI ID in Account before offering a cost share.');
+        const dates=scheduledDates(f.day,weeks,days);
+        let series=null;
+        for(const date of dates){
           check(approved(u,date));
           check(!scheduledConflict(u.id,date,f.minute,f.minute+minutesBetween(f.a,f.b),0),'Choose another time. You already have an overlapping trip.');
-          run('INSERT INTO ride(driver,a,b,day,minute,capacity,roles,women,audience,vehicle_type) VALUES(?,?,?,?,?,?,?,?,?,?)',u.id,f.a,f.b,date,f.minute,capacity,rolesCsv,women,audience,vehicleType);
+          const result=run('INSERT INTO ride(driver,a,b,day,minute,capacity,roles,women,audience,vehicle_type,series,cost_share) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+            u.id,f.a,f.b,date,f.minute,capacity,rolesCsv,women,audience,vehicleType,series,costShare);
+          if(launch&&dates.length>1&&series===null){
+            series=Number(result.lastInsertRowid);
+            run('UPDATE ride SET series=? WHERE id=?',series,series);
+          }
         }
       }else{
         const r=ride(id);check(r?.driver===u.id&&!r.closed&&approved(u,r.day)&&future(r));
@@ -201,16 +276,43 @@ export function service(db:DatabaseSync, support={contact:"",hours:""}){
       }return;
     }
     if(op==='request'){
-      const r=ride(id),f=filters(v,u);check(r&&!paused()&&eligible(r,u,f));
-      if(active(id).some(b=>b.passenger===u.id))return;
-      check(free(id)>0);
-      run("INSERT INTO booking(ride,passenger,filters,status,quoted_rupees) VALUES(?,?,?,'Pending',?)",id,u.id,JSON.stringify(f),quote(f.a,f.b));notes(r.driver,'A seat request is ready to review.');return;
+      const r=ride(id),f=requestedFilters(v,u);
+      const weeks=launch?number(v.weeks??1,1,4):1;
+      if(weeks===1&&(!launch||v.days==null)){requestRide(u,r,f);return}
+      check(r?.series&&f.day===r.day,'Choose a ride from a recurring offer.');
+      const days=weekdays(v.days??[new Date(f.day+'T00:00Z').getUTCDay()]);
+      const dates=scheduledDates(f.day,weeks,days);
+      check(dates[0]===r.day,'Choose a schedule that includes the selected ride.');
+      if(dates.length===1){requestRide(u,r,f);return}
+      const instances=dates.map(date=>{
+        const instance=one('SELECT * FROM ride WHERE series=? AND day=?',r.series,date);
+        check(instance,'Choose days covered by the recurring offer.');
+        return instance;
+      });
+      const existing=instances.map(instance=>active(instance.id).find(b=>b.passenger===u.id));
+      if(existing.some(Boolean)){
+        const series=existing[0]?.request_series;
+        check(series&&existing.every(b=>b?.request_series===series)&&
+          one('SELECT count(*) AS n FROM booking WHERE request_series=?',series).n===instances.length,
+          'Choose recurring dates without an existing booking.');
+        return;
+      }
+      let series=null;
+      for(const instance of instances){
+        const booking=requestRide(u,instance,{...f,day:instance.day},series);
+        if(series===null){
+          series=booking;
+          run('UPDATE booking SET request_series=? WHERE id=?',series,series);
+        }
+      }
+      return;
     }
     if(op==='close'){
       const r=ride(id);check(r?.driver===u.id);run('UPDATE ride SET closed=1 WHERE id=?',id);
       for(const b of active(id))change(b,'Cancelled');return;
     }
-    if(['accept','decline','withdraw','cancel','report','feedback','block','complete','arrive','board','no-show'].includes(op)){
+    if(['accept','accept-series','decline','withdraw','cancel','report','feedback','block','complete','arrive','board','no-show'].includes(op)){
+      check(!launch||!['arrive','board','feedback'].includes(op),'Access unavailable.');
       const b=one('SELECT * FROM booking WHERE id=?',id);check(b);
       const r=ride(b.ride),driver=u.id===r.driver,other=driver?b.passenger:r.driver;
       check(driver||u.id===b.passenger);
@@ -234,20 +336,10 @@ export function service(db:DatabaseSync, support={contact:"",hours:""}){
         }
         return;
       }
-      if(op==='accept'){
-        const passenger=member(b.passenger);
-        check(driver&&roles.includes(u.role)&&passenger?.role===u.role);
-        if(b.status==='Accepted')return;
-        const seats=confirmed(r.id),f=JSON.parse(b.filters);
-        check(b.status==='Pending'&&!paused()&&seats.length<r.capacity&&eligible(r,passenger,f,seats));
-        const seat=Array.from({length:r.capacity},(_,i)=>i+1).find(slot=>!seats.some(b=>b.seat===slot));
-        check(seat);
-        run('UPDATE booking SET seat=? WHERE id=?',seat,id);
-        change(b,'Accepted');
-        const updatedSeats=confirmed(r.id);
-        for(const pending of active(r.id)){
-          if(pending.status==='Pending'&&!genderMatch(r,u,member(pending.passenger),JSON.parse(pending.filters),updatedSeats))change(pending,'Unavailable');
-        }
+      if(op==='accept')acceptBooking(u,b);
+      else if(op==='accept-series'){
+        check(launch&&driver&&b.request_series,'Choose a recurring request to accept.');
+        for(const booking of all('SELECT * FROM booking WHERE request_series=? ORDER BY id',b.request_series))acceptBooking(u,booking);
       }else if(op==='block'){
         run('INSERT OR IGNORE INTO block VALUES(?,?)',u.id,other);
         for(const row of all("SELECT b.* FROM booking b JOIN ride r ON r.id=b.ride WHERE ((b.passenger=? AND r.driver=?) OR (b.passenger=? AND r.driver=?)) AND b.status IN ('Accepted','Pending')",u.id,other,other,u.id))change(row,'Cancelled');
@@ -274,7 +366,7 @@ export function service(db:DatabaseSync, support={contact:"",hours:""}){
       return;
     }
     check(u.mod&&!u.suspended,'Access unavailable.');
-    if(op==='cases')return {demand:one('SELECT coalesce(sum(searches),0) searches,coalesce(sum(matched),0) matched FROM search_day WHERE day>=?',day(-6)),summary:one(`SELECT count(*) AS requests,count(CASE WHEN status='Completed' THEN 1 END) AS completed,
+    if(op==='cases')return {stopLocations:launch?all('SELECT * FROM stop_location ORDER BY stop'):[],demand:one('SELECT coalesce(sum(searches),0) searches,coalesce(sum(matched),0) matched FROM search_day WHERE day>=?',day(-6)),summary:one(`SELECT count(*) AS requests,count(CASE WHEN status='Completed' THEN 1 END) AS completed,
       count(CASE WHEN status='No-show' THEN 1 END) AS absent,count(CASE WHEN status='Cancelled' THEN 1 END) AS cancelled FROM booking`),fares:all('SELECT * FROM reference_fare ORDER BY a,b'),cases:all('SELECT * FROM incident ORDER BY id DESC'),members:all('SELECT id,name,suspended FROM member WHERE mod=0'),audit:all('SELECT * FROM audit ORDER BY id DESC LIMIT 50')};
     if(op==='meeting-point'){
       check(campusGates.includes(id)||one('SELECT id FROM pickup WHERE id=?',id));
@@ -285,13 +377,23 @@ export function service(db:DatabaseSync, support={contact:"",hours:""}){
       const name=typeof v.name==='string'?v.name.trim():'';
       check(name.length>=2&&name.length<=80&&!stops.some(s=>s.toLowerCase()===name.toLowerCase()),'Choose a unique stop name.');
       check(!one('SELECT 1 FROM pickup WHERE name=?',name),'Choose a unique stop name.');
-      const corridor=String(v.corridor??'').trim();
+      const corridor=launch?launchCorridor:String(v.corridor??'').trim();
       check(corridor.length<=60);
-      run('INSERT INTO pickup(id,name,minutes,corridor) SELECT max(5,coalesce(max(id),5))+1,?,?,? FROM pickup',name,number(v.minutes,1,180),corridor);
+      run('INSERT INTO pickup(id,name,minutes,corridor,enabled) SELECT max(5,coalesce(max(id),5))+1,?,?,?,? FROM pickup',name,number(v.minutes,1,180),corridor,launch?0:1);
+    }else if(launch&&op==='stop-location'){
+      const point=one('SELECT * FROM pickup WHERE id=? AND corridor=?',id,launchCorridor);
+      check(point||campusGates.includes(id),'Choose a Corridor A pickup or campus gate.');
+      check(Number.isFinite(v.latitude)&&v.latitude>=-90&&v.latitude<=90&&
+        Number.isFinite(v.longitude)&&v.longitude>=-180&&v.longitude<=180,'Choose valid latitude and longitude.');
+      if(point)run('UPDATE pickup SET minutes=? WHERE id=?',number(v.minutes,1,180),id);
+      run('INSERT OR REPLACE INTO stop_location(stop,latitude,longitude) VALUES(?,?,?)',id,v.latitude,v.longitude);
     }else if(op==='stop-state'){
-      check(one('SELECT 1 FROM pickup WHERE id=?',id)&&typeof v.value==='boolean');
+      const point=one('SELECT * FROM pickup WHERE id=?',id);
+      check(point&&typeof v.value==='boolean');
+      check(!launch||(point.corridor===launchCorridor&&(!v.value||(point.minutes>0&&location(id)))),'Choose a configured Corridor A pickup.');
       run('UPDATE pickup SET enabled=? WHERE id=?',Number(v.value),id);
     }else if(op==='fare'){
+      check(!launch,'Access unavailable.');
       check(enabledRoute(v.a,v.b),'Choose one listed public stop and one CU gate.');
       const baseline=number(v.baseline,5,10000),discount=number(v.discount,5,Math.min(10,baseline));
       run('INSERT INTO reference_fare(a,b,baseline,discount,verified) VALUES(?,?,?,?,?) ON CONFLICT(a,b) DO UPDATE SET baseline=excluded.baseline,discount=excluded.discount,verified=excluded.verified',v.a,v.b,baseline,discount,day());

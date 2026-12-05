@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {cp,copyFile,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {stripTypeScriptTypes} from 'node:module';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {basename,join} from 'node:path';
 import {database} from '../rides.ts';
 
 const output=new URL('../dist/',import.meta.url);
@@ -16,11 +16,12 @@ async function engine(){
 }
 const bytes=await engine();
 if(createHash('sha256').update(bytes).digest('hex')!=='324cef184b1de000194bcc8ef31b0d8d1e12f14c6c07a462db21f8eae1840e79')throw Error('Unexpected sql.js checksum');
-await cp(source('static'),output,{recursive:true,filter:path=>!/(?:^|\/)pilot\.(html|js)$/.test(path)});
+const pilotFiles=new Set(['pilot.html','pilot.js','terms.html','privacy.html']);
+await cp(source('static'),output,{recursive:true,filter:path=>!pilotFiles.has(basename(path))});
 await writeFile(file('sql-asm.js'),bytes);
 await copyFile(source('preview/sql-js-LICENSE.txt'),file('sql-js-LICENSE.txt'));
 await copyFile(source('preview/transport.js'),file('transport.js'));
-for(const version of ['004','005'])await copyFile(source(`migrations/${version}.sql`),file(`${version}.sql`));
+for(const version of ['004','005','006'])await copyFile(source(`migrations/${version}.sql`),file(`${version}.sql`));
 const domain=await readFile(source('domain.ts'),'utf8');
 await writeFile(file('domain.js'),stripTypeScriptTypes(domain).replace('./static/routes.js','./routes.js'));
 const html=await readFile(file('index.html'),'utf8');

@@ -50,7 +50,8 @@ async function load(){
   }
 }
 bind('send','submit',async()=>{
-  await api('pilot-send',{email:el('send').elements.email.value});
+  const fields=el('send').elements;
+  await api('pilot-send',{email:fields.email.value,adultConfirmed:fields.adultConfirmed.checked});
   el('redeem').hidden=false;el('status').textContent='Check your mailbox. Your code expires in 10 minutes.';
 });
 bind('redeem','submit',async()=>{
@@ -81,6 +82,22 @@ function submitAction(form,operation){
     }catch(error){el('status').textContent=error.message}
   };
 }
+async function jpeg(file){
+  if(!file)return undefined;
+  if(file.type!=='image/jpeg')throw Error('Choose a JPEG car photo.');
+  const image=await createImageBitmap(file);
+  try{
+    const scale=Math.min(1,800/Math.max(image.width,image.height)),canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(image.width*scale));
+    canvas.height=Math.max(1,Math.round(image.height*scale));
+    canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+    for(const quality of [0.82,0.64,0.5]){
+      const photo=canvas.toDataURL('image/jpeg',quality);
+      if(photo.length<=23+4*Math.ceil((200*1024)/3))return photo;
+    }
+    throw Error('Choose a smaller JPEG car photo.');
+  }finally{image.close()}
+}
 function renderChecks(driving){
   const container=el('checks');container.replaceChildren();
   for(const check of driving.checks){
@@ -95,14 +112,23 @@ function renderChecks(driving){
     }else if(!check.validUntil)form.append(element('p','No request yet.'));
     form.append(element('p',check.instructions||'Awaiting evidence instructions from the pilot operator.'));
     if(check.kind==='Vehicle'&&driving.vehicle)form.append(element('p','Selected vehicle · '+driving.vehicle));
-    const vehicle=input('Vehicle boarding identifier','text');
+    const vehicle=input(driving.launch?'Car registration number':'Vehicle boarding identifier','text');
+    const photo=input('Car photo','file');
     if(check.instructions&&(check.kind==='Vehicle'||check.latest?.status!=='Pending')){
       if(check.kind==='Vehicle'){
-        vehicle.control.maxLength=80;vehicle.control.required=true;vehicle.control.value=driving.vehicle||'';
-        form.append(vehicle.label,element('p','Use an identifier the passenger can recognize. Changing vehicles requires a new review.'));
+        vehicle.control.maxLength=driving.launch?20:80;vehicle.control.required=true;vehicle.control.value=driving.vehicle||'';
+        form.append(vehicle.label);
+        if(driving.launch){
+          photo.control.accept='image/jpeg';
+          photo.control.required=!driving.hasPhoto;
+          vehicle.control.addEventListener('input',()=>{
+            photo.control.required=!driving.hasPhoto||vehicle.control.value.trim().toUpperCase()!==driving.vehicle;
+          });
+          form.append(photo.label,element('p','Use a JPEG of the car with its registration number visible. You can renew the same approved car without uploading a new photo.'));
+        }else form.append(element('p','Use an identifier the passenger can recognize. Changing vehicles requires a new review.'));
       }
       form.append(element('button','Request '+check.kind.toLowerCase()+' review'));
-      submitAction(form,()=>api('pilot-request-driving',{kind:check.kind,vehicle:vehicle.control.value}));
+      submitAction(form,async()=>api('pilot-request-driving',{kind:check.kind,vehicle:vehicle.control.value,photo:await jpeg(photo.control.files[0])}));
     }
     container.append(form);
   }
@@ -115,9 +141,25 @@ function renderDrivingQueue(rows){
     form.append(element('h3',row.kind+' · '+row.email));
     if(row.vehicle)form.append(element('p','Vehicle · '+row.vehicle));
     form.append(element('p',row.instructions));
-    const verified=input('I checked the listed evidence','checkbox'),expiry=input('Approval valid through (IST)','date');
+    const evidence=row.kind==='Driver'?'I checked the driving licence and eligibility':'I checked the vehicle papers and matched the registration number and car photo';
+    const verified=input(evidence,'checkbox'),expiry=input('Approval valid through (IST)','date');
     verified.control.required=true;expiry.control.required=true;
     const approve=element('button','Approve '+row.kind.toLowerCase()),reject=element('button','Reject '+row.kind.toLowerCase());
+    if(row.hasPhoto){
+      const viewPhoto=element('button','View submitted car photo'),image=element('img');
+      viewPhoto.type='button';image.alt='Submitted car and registration number';image.width=240;image.hidden=true;
+      approve.disabled=true;verified.control.disabled=true;
+      viewPhoto.onclick=async()=>{
+        try{
+          const result=await api('pilot-driving-photo',{id:row.id});
+          if(!result)return;
+          image.src=result.photo;
+          await image.decode();
+          image.hidden=false;viewPhoto.hidden=true;verified.control.disabled=false;approve.disabled=false;
+        }catch(error){el('status').textContent=error.message}
+      };
+      form.append(viewPhoto,image);
+    }
     reject.formNoValidate=true;form.append(verified.label,expiry.label,approve,reject);
     submitAction(form,button=>api('pilot-decide-driving',{id:row.id,decision:button===approve?'Approved':'Rejected',
       confirmed:verified.control.checked,expires:expiry.control.value}));

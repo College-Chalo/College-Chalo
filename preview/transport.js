@@ -6,7 +6,7 @@ const seed=fetch('./fictional.sqlite').then(async r=>{
   if(!r.ok)throw Error('Demo data could not load. Refresh to retry.');
   return new Uint8Array(await r.arrayBuffer());
 });
-const upgrades=Promise.all([4,5].map(async version=>{
+const upgrades=Promise.all([4,5,6].map(async version=>{
   const r=await fetch(`./${String(version).padStart(3,'0')}.sql`);
   if(!r.ok)throw Error('Refresh to update the demo.');
   return [version,await r.text()];
