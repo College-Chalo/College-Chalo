@@ -15,7 +15,7 @@ This setup runs one Node.js 24 process on a Linux VM with systemd, persistent st
    install -m 0644 deploy/college-chalo.service /etc/systemd/system/college-chalo.service
    ```
 
-4. Replace the example origin, email domains, invited addresses and sender in the protected environment file. A Resend sending key and verified sender domain enable delivery via HTTPS. Alternatively, omit the Resend key and configure an existing sendmail relay using `PILOT_SENDMAIL`. Keep keys in host secrets. Leave `PILOT_TEST_MAILBOX` unset. List the two participant inboxes and a designated reviewer's inbox in the invite list. A reviewer can use a separately authorized address or alias delivered to a team-controlled mailbox. Role approval cannot be self-issued. Use only team test identities and fictional evidence for this rehearsal.
+4. Replace the example origin, email domains, invited addresses and sender in the protected environment file. A Resend sending key and verified sender domain enable delivery via HTTPS. An existing sendmail relay is also supported with `PILOT_SENDMAIL`. Keep keys in host secrets and leave `PILOT_TEST_MAILBOX` unset on the hosted instance. Include two participant inboxes, a separate authorized reviewer and a duty moderator in the invite list. Use team test identities and fictional evidence. Include at least one adult faculty participant and one staff participant. Keep `PILOT_FACULTY_STUDENTS` off unless the campus operator has authorized the faculty-to-student option.
 5. Replace the hostname in the Caddy block in `deploy/Caddyfile.example` with the exact host from `PILOT_ORIGIN`. Validate the resulting Caddy configuration before reload. Start the application:
 
    ```sh
@@ -25,11 +25,14 @@ This setup runs one Node.js 24 process on a Linux VM with systemd, persistent st
    systemctl reload caddy
    ```
 
-6. Open the HTTPS hostname from both phones. Confirm each invited inbox receives its own code. An uninvited address should be refused. The web sign-in page is reachable by URL. Member actions require sign-in and review. Use an existing private network or access gateway as well if the sign-in page must be network-private.
+6. Open the HTTPS hostname from both phones. Confirm the age attestation precedes sign-in code delivery and each invited inbox receives its own code. Check that uninvited addresses are refused. The sign-in page and draft legal pages are reachable by URL. Member actions require sign-in and review. Use an existing private network or access gateway if the rehearsal pages need network access controls.
 
 ## Rehearse one shared ride
 
-On both phones request the Faculty role. Have the reviewer approve both roles and separately approve A's driver and fictional vehicle records. On A offer two car seats tomorrow between a listed pickup and CU Gate No. 2. On B verify the driver declaration and two available seat tiles before requesting one seat. Accept once on A. Refresh both devices and verify both show Accepted, the same ride and vehicle, and one remaining seat. Record pass/fail and delivery time without recording codes or cookies.
+1. In **Moderator desk**, verify the coordinates of the chosen Corridor A pickup and gate. For the pickup, enter estimated minutes to campus. Enter meeting instructions and reopen only the confirmed pickup. Repeat for each stop before expanding the rehearsal. Use phone location at the approved stopping point during the physical test.
+2. On phone A request Faculty. On B request Staff. Have the reviewer approve both roles and independently check the fictional driver evidence, car papers, registration and rehearsal photo for A. The campus operator checks the provider UPI address through the approved verification process if rehearsing direct contributions.
+3. From A, offer two seats in the approved car between the confirmed pickup and gate. Publish a recurring offer and choose multiple dates from that same provider on B. Check that the selected commute times match within 15 minutes. Accept one date on A and refresh both devices. Check that they show the same ride, approved registration and car photo and one remaining seat. When a per-seat contribution is configured, check that the passenger's UPI app opens with the expected recipient and amount using approved test details. Stop before authorizing a transfer during rehearsal.
+4. At the approved pickup, enable location on each phone. On A request a six-digit pickup code. On B submit the code with location before its two-minute expiry. Both reported positions must be within 150 metres of the pickup and have reported accuracy of 100 metres or better. Check that boarding is refused for expired codes and locations outside that range. Record outcomes and delivery times while omitting codes, precise member locations and cookies.
 
 Restart `college-chalo` on the VM. Refresh both phones and confirm the booking, approvals and seat count again.
 
@@ -58,13 +61,16 @@ SELECT count(*) AS pending, max(attempts) AS largest_attempt_count
 FROM pilot_alert WHERE delivered IS NULL;
 ```
 
-Test one known pickup and gate in each direction. Enter confirmed directions through Moderator desk → Meeting instructions. Stops on the same named corridor support intermediate pickup when the passenger's stop is closer to campus by configured travel time. Leave the corridor blank for direct trips. Travel times must reflect actual stop order.
+Test one known Corridor A pickup and gate in each direction. Confirm travel times reflect actual stop order and that only confirmed pickup points are open. Inspect forward and return matching around the 15-minute boundary. Verify student-only matching and the joint faculty/staff group. If authorized to set `PILOT_FACULTY_STUDENTS=1`, test that a student sees a faculty driver's offer only after that driver opts in.
 
 Use two invited accounts and an approved duty moderator to rehearse:
 - Request, accept and cancel with both phones locked. Confirm receipt in each actual inbox. Resend retries reuse the event ID. A sendmail relay may duplicate a message after interruption.
 - Suspend the driver or revoke the vehicle after acceptance. Future unboarded bookings cancel. An already-boarded booking opens an operator case. Contact the participants before confirming a safe conclusion in the desk.
-- The passenger confirms boarding after driver arrival. Completion requires boarding and the scheduled end time. A five-minute wait only enables manual no-show.
+- Check in at the pickup with both phones, exchange the single-use code and verify boarding. Completion requires boarding and the scheduled end time. A five-minute wait only enables a manual no-show.
+- Add an authorized team inbox as a trusted contact. Rehearse SOS delivery with and without a trip link. Confirm the app reports email send outcomes, inspect receipt and verify that the trip link expires after ending the booking. Check that the combined action and direct fallback open the 112 dialler. Stop at the dialler during rehearsal.
 - Submit an access, correction or deletion request under Account. The moderator handles it privately and marks it resolved after fulfilling it. Set operator-approved retention periods, backup expiry, a confidential contact outside the app and a process for suspended members before inviting real people. Case closure alone does not delete data.
 - Check the seven-day aggregate of explicitly submitted eligible searches. Compare it with booking outcomes and participant feedback. Review actual uptime, locked-phone delivery and off-host restore evidence before opening another route.
 
 A daily systemd timer and oneshot service are in `deploy/college-chalo-backup.*`. Mount a private encrypted backup destination at /var/backups/college-chalo before enabling the timer. Install both units into /etc/systemd/system, reload systemd and enable the timer. Check the first backup exists, copy off host using the operator's storage policy and perform a restore drill. Run `node deploy/maintenance.mjs check /var/lib/college-chalo/pilot.sqlite` from monitoring with authorized read access. A non-zero exit signals a failed check. Set the external alert recipient and retention policy on the deployment host.
+
+Before admitting real members, publish the approved operator contact, terms and privacy notice. Obtain the campus operator's sign-off on eligibility, route, recipient verification, incident coverage and the direct cost-sharing arrangement. [Campus pilot operating guide](../PILOT.md)

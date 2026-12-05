@@ -3,11 +3,20 @@
 <title>College Chalo · Pilot verification</title><link rel="stylesheet" href="/style.css"></head>
 <body><header><div class="mast"><img class="wordmark" src="/wordmark.svg" alt="College Chalo"><span class="demo">Private pilot</span></div></header>
 <main><p id="status" role="status"></p>
-<details><summary>Pilot participation and privacy</summary><p>This free, invitation-only pilot is for adults. Use listed public meeting points. Mailbox and campus role checks are separate from driver and vehicle approvals. Ride sharing is limited to members of the same verified campus role.</p><p>Gender declarations and sharing them on ride cards are optional. Eligible members can see a driver's shared gender and the shared gender of booked passengers without their names before they request a seat. Accepted participants see the meeting time, display name and boarding vehicle. Role and vehicle reviewers use account and review records. The duty moderator handles reports, disputes and privacy requests. Booking updates may be emailed. Never put identity documents in feedback.</p><p>You can cancel from My trips. After arrival the suggested wait is five minutes. A driver manually records a no-show. To dispute a record, use Feedback &amp; safety on that booking. Use Your data under Account for access, correction or deletion requests.</p></details><section id="signin" hidden><h1>Campus sign-in</h1><form id="send"><label>CU email<input name="email" type="email" autocomplete="email" required></label><button>Send sign-in code</button></form>
+<details><summary>Pilot participation and privacy</summary>
+<p>College Chalo is an invitation-only pilot for adults. Use listed public meeting points. Campus role and age checks are separate from driving licence and vehicle review.</p>
+<p>Gender declarations and seat-display sharing are optional. Accepted participants can see the car registration number and photo. The duty moderator handles reports and privacy requests. Booking updates may be emailed.</p>
+<p>You can cancel from My trips. Use Your data under Account for access, correction or deletion requests.</p>
+</details>
+<p><a href="/terms">Terms of service</a> · <a href="/privacy">Privacy policy</a></p>
+<section id="signin" hidden><h1>Campus sign-in</h1><form id="send">
+<label>CU email<input name="email" type="email" autocomplete="email" required></label>
+<label><input name="adultConfirmed" type="checkbox" required> I am 18 years of age or older</label>
+<button>Send sign-in code</button></form>
 <form id="redeem" hidden><label>Code from your email<input name="code" autocomplete="one-time-code" required></label><button>Sign in</button></form></section>
 <section id="member" hidden><h1>Your verification</h1><p id="mail"></p><p id="role"></p>
 <form id="requestRole"><label>Requested campus role<select name="role"><option>Student</option><option>Faculty</option><option>Staff</option></select></label><button>Request role review</button></form>
 <p><a id="rides" href="/rides" hidden>Open rides</a></p>
 <section id="driving" hidden><h2>Driving approvals</h2><p>You can book as a passenger while these checks are pending.</p><div id="checks"></div></section>
-<section id="review" hidden><h2>Pending role requests</h2><p>Check the campus roster and confirm adult eligibility before approving.</p><div id="queue"></div><h2>Driver and vehicle reviews</h2><div id="drivingQueue"></div></section>
+<section id="review" hidden><h2>Pending role requests</h2><p>Check the campus roster and confirm adult eligibility before approving.</p><div id="queue"></div><h2>Driver and vehicle reviews</h2><p>Review the driving licence and vehicle papers privately. Match the registration and submitted car photo before approving a car.</p><div id="drivingQueue"></div></section>
 <button id="refresh">Refresh status</button><button id="logout">Sign out</button></section></main><script type="module" src="/pilot.js"></script></body></html>

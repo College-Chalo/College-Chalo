@@ -1,26 +1,30 @@
 import {request,profileHint} from './transport.js';
 import {en as t} from './en.js';
 import {stops,campusGates,scheduledDates} from './routes.js';
-let points=[],publicStops=[],corridorStops=[];
-function setPoints(rows){
- points=rows;publicStops=rows.filter(p=>p.enabled).map(p=>p.id);corridorStops=[...stops];
+let points=[],publicStops=[],corridorStops=[],availableGates=campusGates;
+function setPoints(rows,gates=campusGates){
+ points=rows;publicStops=rows.filter(p=>p.enabled).map(p=>p.id);corridorStops=[...stops];availableGates=gates;
  for(const point of rows)corridorStops[point.id]=point.name;
 }
-function campusRoute(a,b){return (publicStops.includes(a)&&campusGates.includes(b))||(publicStops.includes(b)&&campusGates.includes(a))}
+function campusRoute(a,b){return (publicStops.includes(a)&&availableGates.includes(b))||(publicStops.includes(b)&&availableGates.includes(a))}
+const hasRoutes=()=>publicStops.length>0&&availableGates.length>0;
 function minutesBetween(a,b){const distance=id=>points.find(p=>p.id===id)?.minutes||0;return Math.abs(distance(a)-distance(b))}
-function dayFields(selected=[]){
- return '<fieldset><legend>Commute days</legend><div class="checks">'+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((name,i)=>'<label><input type="checkbox" name="days" value="'+i+'" '+(selected.includes(i)?'checked':'')+'>'+name+'</label>').join('')+'</div></fieldset>';
+const weekdays=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+function dayFields(selected=[],legend='Commute days',hidden=false){
+ return '<fieldset'+(hidden?' hidden disabled':'')+'><legend>'+legend+'</legend><div class="checks">'+weekdays.map((name,i)=>'<label><input type="checkbox" name="days" value="'+i+'" '+(selected.includes(i)?'checked':'')+'>'+name+'</label>').join('')+'</div></fieldset>';
 }
 const app=document.querySelector('#app'),status=document.querySelector('#status');
 const pilot=document.body.hasAttribute('data-pilot');
 let guestRoute=null;
-let home,view='find',matches=[],query,cases,busy=false;
+let home,view='find',matches=[],query,cases,busy=false,safetyContacts=[],sosSending=false;
+const boardingCodes=new Map(),sharedTrips=new Map();
+const launch=()=>pilot&&home?.launch;
 const esc=value=>String(value==null?'':value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clock=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
 const mins=s=>{const [h,m]=s.split(':').map(Number);return h*60+m};
 const msg=s=>status.textContent=s;
-async function api(op,data={}){
- const r=await request('/api/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+async function api(op,data={},options={}){
+ const r=await request('/api/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),...options});
  const j=await r.json();if(!r.ok){if(r.status===401||(pilot&&op==='home'&&r.status===403)){home=null;await chooser()}throw Error(j.error||'Please try again.')}return j;
 }
 function action(label,cmd,id='',primary=false){return '<button type="button" data-cmd="'+cmd+'" data-id="'+id+'" class="'+(primary?'primary':'')+'">'+esc(label)+'</button>'}
@@ -32,7 +36,7 @@ function mapButtons(ids){
  return ids.map(id=>'<button type="button" data-cmd="point" data-id="'+id+'">'+esc(corridorStops[id])+'</button>').join('');
 }
 function corridor(){
- return '<details class="corridor" '+(window.matchMedia('(min-width:741px)').matches?'open':'')+'><summary class="map-head"><span class="map-mark" aria-hidden="true">↗</span> Select on route map</summary><div class="route-map"><section><h3>Public pickup points</h3>'+mapButtons(publicStops)+'</section><span aria-hidden="true">⇄</span><section><h3>Campus gates</h3>'+mapButtons(campusGates)+'</section></div><div class="map-foot">Schematic · Select a stop or gate to update your route.</div></details>';
+ return '<details class="corridor" '+(window.matchMedia('(min-width:741px)').matches?'open':'')+'><summary class="map-head"><span class="map-mark" aria-hidden="true">↗</span> Select on route map</summary><div class="route-map"><section><h3>Public pickup points</h3>'+mapButtons(publicStops)+'</section><span aria-hidden="true">⇄</span><section><h3>Campus gates</h3>'+mapButtons(availableGates)+'</section></div><div class="map-foot">Schematic · Select a stop or gate to update your route.</div></details>';
 }
 async function chooser(){
  if(pilot){location.replace('/');return}
@@ -47,6 +51,15 @@ async function chooser(){
  accounts.map(a=>'<button data-cmd="login" data-id="'+a.id+'"><span class="avatar" aria-hidden="true">'+esc(a.name[0])+'</span><span>'+esc(a.name)+'<small>'+esc(a.role)+(a.mod?' · Moderator':'')+'</small></span><span aria-hidden="true" class="arrow">→</span></button>').join('')+'</div></section>';
 }
 const communityName=role=>role==='Student'?'Students':role;
+function rideCommunity(role=home.user.role,carriesStudents=home.user.carry_students,searching=false){
+ if(launch()){
+   if(role==='Student'&&home.facultyStudents&&searching)return 'Students and participating faculty';
+   if(role==='Faculty'||role==='Staff'){
+     return role==='Faculty'&&home.facultyStudents&&carriesStudents&&!searching?'Faculty, staff, and students':'Faculty and staff';
+   }
+ }
+ return communityName(role)+' only';
+}
 function genderField(selected='Any',forSearch=false){
  const options=['Any','Woman driver','Man driver',...(!forSearch&&home.user.woman?['Women-only ride']:[])];
  const womenOnly=forSearch&&selected==='Women-only ride';
@@ -63,11 +76,12 @@ function stopOptions(ids,value){
  return ids.map(i=>'<option value="'+i+'" '+(i===value?'selected':'')+'>'+esc(corridorStops[i])+'</option>').join('');
 }
 function routeFields(f,withTime=true){
- const stop=(name,title)=>'<label class="stop stop-'+name+'"><span>'+title+ '</span><select aria-label="'+title+'" name="'+name+'">'+stopOptions(campusGates.includes(f[name])?campusGates:publicStops,f[name])+'</select></label>';
+ const stop=(name,title)=>'<label class="stop stop-'+name+'"><span>'+title+ '</span><select aria-label="'+title+'" name="'+name+'" required>'+stopOptions(campusGates.includes(f[name])?availableGates:publicStops,f[name])+'</select></label>';
  return '<div class="stops">'+stop('a','Pickup landmark')+stop('b','Destination')+'<button class="swap" type="button" data-cmd="swap" aria-label="Swap pickup and destination">⇅</button></div>'+(withTime?'<div class="grid date-time"><label>Date<input type="date" name="day" required value="'+esc(f.day)+'"></label><label>Pickup time · IST<input name="time" type="time" required value="'+clock(f.minute)+'"></label></div>':'');
 }
 const defaults=()=>home.user.defaults;
-function defaultQuery(){const commute=home.commute;const savedRoute=commute&&campusRoute(commute.a,commute.b);return {a:savedRoute?commute.a:publicStops[0],b:savedRoute?commute.b:3,day:commute?scheduledDates(home.tomorrow,1,commute.days)[0]:home.tomorrow,minute:commute?commute.minute:480,width:30,roles:[home.user.role],gender:defaults().gender||'Any'}}
+function defaultQuery(){const commute=home.commute;const savedRoute=commute&&campusRoute(commute.a,commute.b);return {a:savedRoute?commute.a:publicStops[0],b:savedRoute?commute.b:availableGates[0],day:commute?scheduledDates(home.tomorrow,1,commute.days)[0]||home.tomorrow:home.tomorrow,minute:commute?commute.minute:480,width:launch()?15:30,roles:[home.user.role],gender:defaults().gender||'Any'}}
+const routesPending='<p class="panel">Ride planning opens once the campus team activates a pickup landmark and confirms a campus gate.</p>';
 function schedule(r){return '<strong>'+esc(home.stops[r.a])+' → '+esc(home.stops[r.b])+'</strong><p>'+esc(r.day)+' · '+clock(r.minute)+' IST</p>'}
 const genderLabel=gender=>gender==='Woman'?'Female':gender==='Man'?'Male':'Gender undisclosed';
 function passengerSeats(genders){
@@ -76,6 +90,17 @@ function passengerSeats(genders){
    const label=gender===null?'Available':genderLabel(gender)+' · Booked';
    return '<li class="seat seat-'+state+'"><strong>Seat '+(i+1)+'</strong><small>'+label+'</small></li>';
  }).join('')+'</ul>';
+}
+const costShareLabel=amount=>amount?'₹'+esc(amount)+' cost share':'No cost share';
+function repeatFields(day,requesting=false){
+ const weekday=new Date(day+'T00:00:00Z').getUTCDay();
+ const options=requesting?'<option value="selected">Selected weekdays</option><option value="daily">Every day</option>':'<option value="once">Once</option><option value="daily">Every day</option><option value="selected">Selected weekdays</option>';
+ return '<label>Schedule<select name="repeat">'+options+'</select></label>'+
+   '<label'+(requesting?'':' hidden')+'>Number of weeks<select name="weeks"'+(requesting?'':' disabled')+'><option>1</option><option>2</option><option>3</option><option selected>4</option></select></label>'+
+   dayFields([weekday],'Repeat on',!requesting);
+}
+function requestSeat(r){
+ return action('Request one seat','request',r.id,true)+(launch()&&r.series?'<details><summary>Request recurring seats</summary><form data-op="recurring-request" data-id="'+r.id+'" data-day="'+esc(r.day)+'">'+repeatFields(r.day,true)+'<p>Choose days when this ride is offered, including '+weekdays[new Date(r.day+'T00:00:00Z').getUTCDay()]+'. The driver can accept the series together or one ride at a time.</p>'+submit('Request recurring seats')+'</form></details>':'');
 }
 function rideCard(r,own){
  const f=own?r:{...r,a:query.a,b:query.b,minute:r.minute+minutesBetween(query.a,r.a)};
@@ -86,21 +111,50 @@ function rideCard(r,own){
  if(r.audience==='Woman')audience='Women passengers only';
  if(!own&&query.gender==='Women-only ride')audience='Women-only once your request is accepted';
  if(r.womenOnly)audience='Women-only ride';
- return '<article class="ride"><div class="ticket-top"><strong>'+esc(f.day)+' · IST · '+vehicle+'</strong><span class="chip">'+r.seats+(r.seats===1?' seat':' seats')+' available</span></div><div class="itinerary"><div><b>'+clock(f.minute)+'</b><span>'+esc(home.stops[f.a])+'</span></div><div><b>'+arrival+'</b><span>'+esc(home.stops[f.b])+'</span></div></div><div class="driver"><span class="avatar" aria-hidden="true">'+esc(r.driverName[0])+'</span><span><strong>'+esc(r.driverName)+'</strong><small>'+esc(r.driverRole)+' driver · '+genderLabel(r.driverGender)+'</small></span><b class="fare">'+(pilot?'Free pilot · You pay ₹0':'Demo ₹0')+'</b></div><p class="conditions">'+esc(communityName(r.driverRole))+' only · '+audience+'</p>'+
+ return '<article class="ride"><div class="ticket-top"><strong>'+esc(f.day)+' · IST · '+vehicle+'</strong><span class="chip">'+r.seats+(r.seats===1?' seat':' seats')+' available</span></div><div class="itinerary"><div><b>'+clock(f.minute)+'</b><span>'+esc(home.stops[f.a])+'</span></div><div><b>'+arrival+'</b><span>'+esc(home.stops[f.b])+'</span></div></div><div class="driver"><span class="avatar" aria-hidden="true">'+esc(r.driverName[0])+'</span><span><strong>'+esc(r.driverName)+'</strong><small>'+esc(r.driverRole)+' driver · '+genderLabel(r.driverGender)+'</small></span><b class="fare">'+(launch()?costShareLabel(r.costShare):pilot?'Free pilot · You pay ₹0':'Demo ₹0')+'</b></div><p class="conditions">'+esc(rideCommunity(r.driverRole,Boolean(r.carryStudents)))+' · '+audience+'</p>'+
  passengerSeats(r.seatGenders)+
- '<p class="conditions">'+(!pilot?(r.estimate==null?'Reference fare pending':'Pilot estimate ₹'+r.estimate+' per passenger')+(r.estimate!=null?' · Verified: '+esc(r.verified||'Unknown'):'')+' · No charge':'')+'</p>'+
- (own&&r.ordinal?'<p>Completed trip #'+r.ordinal+' · '+r.completedPassengers+' completed seats · '+(r.ordinal<=5?'Platform fee ₹0'+(r.gross==null?'':' · Estimated driver share ₹'+r.gross):'Future fee undecided')+'</p>':'')+
- (own?(r.closed?'<b>Offer cancelled</b>':'<details><summary>Edit ride conditions</summary><form data-op="edit" data-id="'+r.id+'">'+audienceField(r.audience)+submit('Save ride conditions')+'</form></details>'+action('Cancel offer','close',r.id)):action('Request one seat','request',r.id,true))+'</article>';
+ (!pilot?'<p class="conditions">'+(r.estimate==null?'Reference fare pending':'Pilot estimate ₹'+r.estimate+' per passenger')+(r.estimate!=null?' · Verified: '+esc(r.verified||'Unknown'):'')+' · No charge</p>':'')+
+ (own&&r.ordinal&&!launch()?'<p>Completed trip #'+r.ordinal+' · '+r.completedPassengers+' completed seats · '+(r.ordinal<=5?'Platform fee ₹0'+(r.gross==null?'':' · Estimated driver share ₹'+r.gross):'Future fee undecided')+'</p>':'')+
+ (own?(r.closed?'<b>Offer cancelled</b>':'<details><summary>Edit ride conditions</summary><form data-op="edit" data-id="'+r.id+'">'+audienceField(r.audience)+submit('Save ride conditions')+'</form></details>'+action('Cancel offer','close',r.id)):requestSeat(r))+'</article>';
 }
 function find(){
  const f=query;
- return '<div class="planner"><form data-op="search" class="planner-form">'+hero('Where to?','Find a shared ride to campus or back home. '+communityName(home.user.role)+' only.')+routeFields(f)+womenOnlyField(f.gender==='Women-only ride')+'<details><summary>Other preferences</summary>'+genderField(f.gender,true)+'<label>Time window in minutes (±)<input name="width" type="number" min="0" max="240" required value="'+f.width+'"></label></details>'+submit('Find matching rides')+'</form>'+corridor()+'</div><section class="results"><h2>Available rides</h2>'+(matches.length?matches.map(r=>rideCard(r,false)).join(''):'<article class="empty"><strong>No matching rides.</strong><p>Try another departure time with the same travel preferences.</p>'+action('Widen time window','widen')+'</article>')+'</section>';
+ const intro=hero('Where to?','Find a shared ride to campus or back home. '+rideCommunity(home.user.role,home.user.carry_students,true)+'.');
+ if(launch()&&!hasRoutes())return intro+routesPending;
+ const windowField=launch()?'<p class="conditions">Search includes rides within 15 minutes of this time.</p>':'<label>Time window in minutes (±)<input name="width" type="number" min="0" max="240" required value="'+f.width+'"></label>';
+ return '<div class="planner"><form data-op="search" class="planner-form">'+intro+routeFields(f)+womenOnlyField(f.gender==='Women-only ride')+'<details><summary>Other preferences</summary>'+genderField(f.gender,true)+windowField+'</details>'+submit('Find matching rides')+'</form>'+corridor()+'</div><section class="results"><h2>Available rides</h2>'+(matches.length?matches.map(r=>rideCard(r,false)).join(''):'<article class="empty"><strong>No matching rides.</strong><p>Try another departure time with the same travel preferences.</p>'+(launch()?'':action('Widen time window','widen'))+'</article>')+'</section>';
 }
-function offer(){return '<div class="planner"><form data-op="offer" class="planner-form">'+hero(t.offer,'Share a spare seat with your campus community. '+communityName(home.user.role)+' only.')+routeFields(defaultQuery())+'<label>Schedule<select name="weeks"><option value="1">Once</option><option value="4">Repeat for 4 weeks</option></select></label>'+dayFields()+'<small>For repeats, choose weekdays or leave empty for the starting weekday.</small><div class="grid vehicle-fields"><label>Vehicle type<select name="vehicleType" required><option>Car</option><option>Bike</option></select></label><label>Seats available<input name="capacity" value="2" type="number" min="1" max="4" required></label></div>'+audienceField(defaults().audience||(defaults().women?'Woman':'Any'))+submit('Publish offer')+'</form>'+corridor()+'</div>'}
+function offer(){
+ const intro=hero(t.offer,'Share a spare seat with your campus community. '+rideCommunity()+'.');
+ if(launch()&&!hasRoutes())return intro+routesPending;
+ const route=defaultQuery();
+ const schedule=launch()?repeatFields(route.day):'<label>Schedule<select name="weeks"><option value="1">Once</option><option value="4">Repeat for 4 weeks</option></select></label>'+dayFields()+'<small>For repeats, choose weekdays or leave empty for the starting weekday.</small>';
+ const vehicle=launch()?'<input type="hidden" name="vehicleType" value="Car"><p>Vehicle type · Car</p>':'<label>Vehicle type<select name="vehicleType" required><option>Car</option><option>Bike</option></select></label>';
+ const costShare=launch()?'<label>Cost share per passenger (₹)<input name="costShare" type="number" min="0" max="10000" step="1" placeholder="Optional"></label><small>Add your UPI ID in Account to offer a cost share. Passengers pay you directly.</small>':'';
+ return '<div class="planner"><form data-op="offer" class="planner-form">'+intro+routeFields(route)+schedule+'<div class="grid vehicle-fields">'+vehicle+'<label>Seats available<input name="capacity" value="2" type="number" min="1" max="4" required></label></div>'+audienceField(defaults().audience||(defaults().women?'Woman':'Any'))+costShare+submit('Publish offer')+'</form>'+corridor()+'</div>';
+}
 function tripStart(b){return Date.parse(b.day+'T00:00:00+05:30')+b.minute*60000}
+function pickupLocation(){
+ if(!navigator.geolocation)throw Error('This browser cannot verify your pickup location.');
+ return new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(({coords})=>{
+   const {latitude,longitude,accuracy}=coords;
+   resolve({latitude,longitude,accuracy});
+ },error=>reject(Error(error.code===1?'Allow location access to check in at pickup.':'Your location could not be verified. Move into an open area and try again.')),
+ {enableHighAccuracy:true,maximumAge:0,timeout:10000}));
+}
+function launchPickup(b){
+ if(b.mine){
+   const saved=boardingCodes.get(b.id);
+   const code=saved&&saved.expiresAt>Date.now()?'<p class="boarding-pass" data-code-expiry="'+saved.expiresAt+'">Boarding code <strong class="boarding-code">'+esc(saved.code)+'</strong><br><small>Show this to your passenger at pickup.</small></p>':'';
+   return code+action(b.arrived?'Get a new boarding code':'Check in and get boarding code','safety-code',b.id,true);
+ }
+ if(!b.arrived)return '<p>Awaiting driver check-in</p>';
+ return '<form class="boarding-form" data-op="safety-board" data-id="'+b.id+'"><label>Boarding code<input name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label><p class="conditions">Enter the driver’s six-digit code at pickup. Your browser will ask for your location.</p>'+submit('Confirm boarding')+'</form>';
+}
 function pickupPanel(b){
  if(b.status!=='Accepted')return '';
  if(b.boarded)return '<p>Passenger boarded</p>';
+ if(launch())return '<section class="pickup-checkin">'+launchPickup(b)+(b.arrived?'<p>Driver at pickup · Suggested wait: 5 minutes</p><span data-wait="'+(Math.max(b.arrived,tripStart(b))+300000)+'"></span>'+(b.mine?'<div class="actions">'+action('Mark no-show','no-show',b.id)+'</div>':''):'')+'</section>';
  if(!b.arrived)return b.mine?action('I’ve arrived at pickup','arrive',b.id):'<p>Awaiting driver arrival</p>';
  const until=Math.max(b.arrived,tripStart(b))+300000;
  return '<p>Driver at pickup · Suggested wait: 5 minutes</p><span data-wait="'+until+'"></span>'+
@@ -112,6 +166,12 @@ function updateWait(){
    label.textContent=left?'Remaining '+Math.floor(left/60)+'m '+left%60+'s':'Suggested wait finished. Booking remains active.';
    const button=label.parentElement.querySelector('[data-cmd="no-show"]');if(button)button.disabled=left>0;
  }
+ for(const code of app.querySelectorAll('[data-code-expiry]')){
+   if(Number(code.dataset.codeExpiry)<=Date.now()){
+     code.textContent='Boarding code expired. Get a new code for your passenger.';
+     delete code.dataset.codeExpiry;
+   }
+ }
 }
 setInterval(updateWait,1000);
 function meetingDetails(b){
@@ -119,9 +179,30 @@ function meetingDetails(b){
  return '<section class="meeting"><strong>Meet at '+esc(home.stops[b.a])+'</strong><p>'+esc(point?.instruction||'Exact meeting instruction pending.')+'</p>'+
    (home.support&&home.hours?'<p>Campus support · '+esc(home.support)+' · '+esc(home.hours)+'</p>':'')+'</section>';
 }
+function vehicleDetails(b){
+ const photo=launch()&&b.vehiclePhoto==='/vehicle-photo/'+b.id?'<img class="boarding-vehicle" loading="lazy" src="'+b.vehiclePhoto+'" alt="Approved car for this ride">':'';
+ return (b.vehicle?'<p>Boarding vehicle · '+esc(b.vehicle)+'</p>':'')+photo;
+}
+function bookingCost(b){
+ if(!launch())return '<p>'+(pilot?'Free pilot · You pay ₹0':'Demo ₹0 · '+(b.estimate==null?'Reference fare pending':'Booking estimate ₹'+b.estimate))+'</p>';
+ if(b.mine||!['Accepted','Completed'].includes(b.status)||!b.costShare||!b.upi)return '<p>'+costShareLabel(b.costShare)+'</p>';
+ const params=new URLSearchParams({pa:b.upi,pn:b.other,am:String(b.costShare),cu:'INR'});
+ return '<p>'+costShareLabel(b.costShare)+' · <a href="upi://pay?'+esc(params.toString())+'">Open UPI app</a></p>';
+}
+function emergencyActions(id=''){
+ return '<div class="actions emergency"><a class="button-link" href="tel:112" data-cmd="safety-sos-call" data-id="'+id+'">SOS · Call 112 and alert contacts</a>'+action('Alert trusted contacts','safety-sos',id)+'</div>';
+}
+function tripSafety(b){
+ if(!launch()||b.status!=='Accepted')return '';
+ const link=sharedTrips.get(b.id);
+ const share=link&&link.expiresAt>Date.now()?'<label>Trip link<input data-trip-link readonly value="'+esc(link.url)+'"></label>'+action('Copy link','copy-trip-link',b.id):action('Create trip link','safety-share',b.id);
+ return '<details><summary>Share this trip</summary><p>Send a temporary trip link to someone you trust.</p>'+share+'</details>'+emergencyActions(b.id);
+}
 function bookingCard(b){
- const buttons=b.status==='Pending'?(b.mine?action('Accept','accept',b.id,true)+action('Decline','decline',b.id):action('Withdraw request','withdraw',b.id)):b.status==='Accepted'?action('Cancel booking','cancel',b.id)+(b.mine&&b.boarded?action('Mark completed after arrival','complete',b.id):''):'';
- return '<article><div class="row"><h3>'+esc(b.other)+'</h3><span class="chip">'+esc(b.status)+'</span></div>'+schedule(b)+(b.status==='Accepted'?meetingDetails(b):'')+'<p>'+(pilot?'Free pilot · You pay ₹0':'Demo ₹0 · '+(b.estimate==null?'Reference fare pending':'Booking estimate ₹'+b.estimate))+'</p>'+(b.vehicle?'<p>Boarding vehicle · '+esc(b.vehicle)+'</p>':'')+pickupPanel(b)+'<div class="actions">'+buttons+'</div><details><summary>Feedback & safety</summary><form data-op="case" data-id="'+b.id+'"><label>Private message to moderator<textarea name="note" required maxlength="500"></textarea></label><div class="actions"><button value="feedback">Send feedback</button><button value="report">Report trip</button></div></form><p>Blocking cancels your active bookings together. You can leave without contacting the other person.</p>'+action('Block member','block',b.id)+'</details></article>';
+ const series=b.requestSeries?action('Accept series','accept-series',b.id):'';
+ const buttons=b.status==='Pending'?(b.mine?action('Accept','accept',b.id,true)+series+action('Decline','decline',b.id):action('Withdraw request','withdraw',b.id)):b.status==='Accepted'?action('Cancel booking','cancel',b.id)+(b.mine&&b.boarded?action('Mark completed after arrival','complete',b.id):''):'';
+ const report='<details><summary>'+(launch()?'Report or block':'Feedback & safety')+'</summary><form data-op="case" data-id="'+b.id+'"><label>Private message to moderator<textarea name="note" required maxlength="500"></textarea></label><div class="actions">'+(launch()?'':'<button value="feedback">Send feedback</button>')+'<button value="report">Report trip</button></div></form><p>Blocking cancels your active bookings together. You can leave without contacting the other person.</p>'+action('Block member','block',b.id)+'</details>';
+ return '<article><div class="row"><h3>'+esc(b.other)+'</h3><span class="chip">'+esc(b.status)+'</span></div>'+schedule(b)+(b.status==='Accepted'?meetingDetails(b):'')+bookingCost(b)+vehicleDetails(b)+pickupPanel(b)+'<div class="actions">'+buttons+'</div>'+tripSafety(b)+report+'</article>';
 }
 function trips(){
  const upcoming=home.bookings.filter(b=>b.status==='Accepted'&&tripStart(b)+120*60000>Date.now()).sort((a,b)=>tripStart(a)-tripStart(b));
@@ -135,9 +216,33 @@ function trips(){
 }
 function account(){
  const u=home.user,d=defaults();
- return hero(u.name+' · '+u.role,pilot?'Private pilot · Campus verification records':'Fictional adult member · Classroom verification records')+'<form class="panel" data-op="commute"><h2>My weekly commute</h2>'+routeFields(defaultQuery(),false)+dayFields(home.commute?.days||[])+'<label>Usual pickup time · IST<input name="time" type="time" required value="'+clock(home.commute?.minute??480)+'"></label>'+submit('Save weekly commute')+'</form><section class="panel"><h2>Verification</h2><p>Mailbox access · '+(u.mail?'Confirmed':'Pending')+'<br>Campus affiliation · '+(u.affiliation?'Verified '+esc(u.role):'Pending')+'<br>Adult eligibility · '+(u.adult?'18+ confirmed':'Pending')+'<br>Driver approval · '+esc(u.driver_until||'Not approved')+'<br>Vehicle approval · '+esc(u.vehicle_until||'Not approved')+'</p><p>Ride community · '+esc(communityName(u.role))+' only</p><form data-op="identity"><label>Gender declaration (optional)<select name="declaration" aria-describedby="declaration-help">'+['Undisclosed','Woman','Man'].map(x=>'<option '+(u.declaration===x?'selected':'')+'>'+x+'</option>').join('')+'</select></label><label class="tick"><input type="checkbox" name="shareGender" aria-describedby="declaration-help" '+(u.share_declaration?'checked ':'')+(u.declaration==='Undisclosed'?'disabled':'')+'> Share my gender on ride cards</label><p id="declaration-help">Your declaration is used for matching. When you share it, eligible members can see it beside your driver name or as a passenger seat status.</p>'+submit('Save declaration')+'</form><p>Completed driving trips: '+home.completedTrips+' · First five journeys have zero platform fee.</p>'+(!pilot&&!u.driver_until?action('Submit fictional records for review','onboard'):'')+'</section><form data-op="defaults" class="panel"><h2>Future trip defaults</h2>'+genderField(d.gender)+audienceField(d.audience||(d.women?'Woman':'Any'))+submit('Save defaults')+'</form><section class="panel"><h2>In-app notifications</h2>'+(home.notices.map(n=>'<p>'+esc(n.message)+'</p>').join('')||'No updates yet.')+'</section><p>Campus support · '+(home.support&&home.hours?esc(home.support)+' · '+esc(home.hours):(pilot?'Contact not configured':'Unstaffed demo'))+'</p>'+(pilot?'<form class="panel" data-op="privacy-request"><h2>Your data</h2><label>Request<select name="kind"><option>Access</option><option>Correction</option><option>Deletion</option></select></label><label>Details (optional)<textarea name="note" maxlength="500"></textarea></label>'+submit('Send private request')+'</form><p><a href="/">Member, driver and vehicle verification</a></p>':'')+action(pilot?'Sign out':'Switch demo account','logout');
+ const commute=launch()&&!hasRoutes()?routesPending:'<form class="panel" data-op="commute"><h2>My weekly commute</h2>'+routeFields(defaultQuery(),false)+dayFields(home.commute?.days||[])+'<label>Usual pickup time · IST<input name="time" type="time" required value="'+clock(home.commute?.minute??480)+'"></label>'+submit('Save weekly commute')+'</form>';
+ const verification='<section class="panel"><h2>Verification</h2><p>Mailbox access · '+(u.mail?'Confirmed':'Pending')+'<br>Campus affiliation · '+(u.affiliation?'Verified '+esc(u.role):'Pending')+'<br>Adult eligibility · '+(u.adult?'18+ confirmed':'Pending')+'<br>Driver approval · '+esc(u.driver_until||'Not approved')+'<br>Vehicle approval · '+esc(u.vehicle_until||'Not approved')+'</p><p>Ride community · '+esc(rideCommunity())+'</p><form data-op="identity"><label>Gender declaration (optional)<select name="declaration" aria-describedby="declaration-help">'+['Undisclosed','Woman','Man'].map(x=>'<option '+(u.declaration===x?'selected':'')+'>'+x+'</option>').join('')+'</select></label><label class="tick"><input type="checkbox" name="shareGender" aria-describedby="declaration-help" '+(u.share_declaration?'checked ':'')+(u.declaration==='Undisclosed'?'disabled':'')+'> Share my gender on ride cards</label><p id="declaration-help">Your declaration is used for matching. When you share it, eligible members can see it beside your driver name or as a passenger seat status.</p>'+submit('Save declaration')+'</form>'+
+   (launch()?'<p>Completed rides: '+home.completedRides+'</p>':'<p>Completed driving trips: '+home.completedTrips+' · First five journeys have zero platform fee.</p>')+(!pilot&&!u.driver_until?action('Submit fictional records for review','onboard'):'')+'</section>';
+ const carry=launch()&&home.facultyStudents&&u.role==='Faculty'?'<form class="panel" data-op="student-carry"><h2>Faculty driver preferences</h2><label class="tick"><input name="value" type="checkbox" '+(u.carry_students?'checked':'')+'> Allow student passengers on my rides</label>'+submit('Save passenger access')+'</form>':'';
+ const pilotSettings=launch()?'<form class="panel" data-op="upi"><h2>UPI cost sharing</h2><label>UPI ID<input name="address" maxlength="100" spellcheck="false" autocapitalize="none" value="'+esc(u.upi)+'"></label><p>Confirmed passengers can open your UPI ID in their payment app.</p>'+submit('Save UPI ID')+'</form><section class="panel"><form data-op="safety-contacts"><h2>Trusted contacts</h2><p>Add up to three people who agree to receive an SOS email from you.</p>'+[0,1,2].map(i=>'<label>Email '+(i+1)+'<input type="email" name="email" maxlength="254" value="'+esc(safetyContacts[i])+'"></label>').join('')+submit('Save trusted contacts')+'</form>'+emergencyActions()+'</section>':'';
+ const privacy=pilot?'<form class="panel" data-op="privacy-request"><h2>Your data</h2><label>Request<select name="kind"><option>Access</option><option>Correction</option><option>Deletion</option></select></label><label>Details (optional)<textarea name="note" maxlength="500"></textarea></label>'+submit('Send private request')+'</form><p><a href="/">Member, driver and vehicle verification</a></p>':'';
+ return hero(u.name+' · '+u.role,pilot?'Private pilot · Campus verification records':'Fictional adult member · Classroom verification records')+commute+verification+carry+pilotSettings+
+   '<form data-op="defaults" class="panel"><h2>Future trip defaults</h2>'+genderField(d.gender)+audienceField(d.audience||(d.women?'Woman':'Any'))+submit('Save defaults')+'</form><section class="panel"><h2>In-app notifications</h2>'+(home.notices.map(n=>'<p>'+esc(n.message)+'</p>').join('')||'No updates yet.')+'</section><p>Campus support · '+(home.support&&home.hours?esc(home.support)+' · '+esc(home.hours):(pilot?'Contact not configured':'Unstaffed demo'))+'</p>'+privacy+
+   (launch()?'<p><a href="/terms">Terms</a> · <a href="/privacy">Privacy notice</a></p>':'')+action(pilot?'Sign out':'Switch demo account','logout');
 }
-function moderation(){return hero('Moderator desk','Private case queue and booking controls.')+'<p>Last seven days: '+cases.demand.matched+' of '+cases.demand.searches+' submitted searches found an eligible ride.</p><p>Requests '+cases.summary.requests+' · Completed '+cases.summary.completed+' · No-shows '+cases.summary.absent+' · Cancelled '+cases.summary.cancelled+'</p><section class="panel"><h2>Meeting instructions</h2><form data-op="meeting-point"><label>Stop or gate<select name="id">'+stopOptions([...points.map(p=>p.id),...campusGates],3)+'</select></label><label>Where to stand<input name="instruction" maxlength="180" required></label>'+submit('Save meeting instruction')+'</form></section><section class="panel"><h2>Public pickup points</h2><form data-op="add-stop"><label>Public landmark<input name="name" required maxlength="80"></label><label>Corridor (same name for intermediate stops)<input name="corridor" maxlength="60"></label><label>Estimated minutes to campus<input type="number" name="minutes" min="1" max="180" required></label>'+submit('Add pickup point')+'</form>'+points.map(p=>'<div class="row">'+esc(p.name)+action(p.enabled?'Close stop':'Reopen stop','stop-state',p.id)+'</div>').join('')+'</section><form class="panel" data-op="fare"><h2>One-way fare reference</h2><p>Enter a checked local fare for this direction. Demo estimates only.</p>'+routeFields(defaultQuery(),false)+'<label>Reference fare (₹)<input type="number" name="baseline" min="5" max="10000" required></label><label>Discount (₹)<input type="number" name="discount" value="5" min="5" max="10" required></label>'+submit('Save fare reference')+cases.fares.map(f=>'<p>'+esc(home.stops[f.a])+' → '+esc(home.stops[f.b])+': ₹'+f.baseline+' − ₹'+f.discount+' = ₹'+(f.baseline-f.discount)+' · Last verified: '+esc(f.verified||'Unknown')+'</p>').join('')+'</form><section class="panel">'+action(home.paused?'Resume bookings':'Pause bookings','pause')+'<h2>Members</h2>'+cases.members.map(m=>'<div class="row">'+esc(m.name)+action(m.suspended?'Restore account':'Suspend account','suspend',m.id)+action('Revoke driver approval','revoke-driver',m.id)+action('Revoke vehicle approval','revoke-vehicle',m.id)+'</div>').join('')+'</section><h2>Cases</h2>'+(cases.cases.map(c=>'<article><b>Case '+c.id+' · '+esc(c.kind)+'</b><p>Booking #'+c.booking+' · Member '+c.actor+' regarding '+c.subject+'</p><p>'+esc(c.note)+'</p>'+(c.resolved?'Resolved':(c.kind==='verification'?action('Approve fictional checks','verify',c.id):'')+action(c.kind==='On-trip assistance'?'Confirm safe conclusion':'Resolve case','resolve',c.id))+'</article>').join('')||'<p>Queue is clear.</p>')+'<details><summary>Audit trail</summary>'+cases.audit.map(a=>'<p>'+esc(a.at)+' UTC · Member '+a.actor+' · '+esc(a.action)+' · #'+a.object+'</p>').join('')+'</details>'}
+function stopLocation(id,point){
+ const location=cases.stopLocations.find(entry=>entry.stop===id);
+ const minutes=point?'<label>Estimated minutes to campus<input type="number" name="minutes" min="1" max="180" value="'+esc(point.minutes||'')+'" required></label>':'';
+ return '<details><summary>'+esc(corridorStops[id])+' · '+(location?'Coordinates saved':'Coordinates needed')+'</summary><form data-op="stop-location" data-id="'+id+'"><div class="grid"><label>Latitude<input type="number" name="latitude" min="-90" max="90" step="any" value="'+esc(location?.latitude)+'" required></label><label>Longitude<input type="number" name="longitude" min="-180" max="180" step="any" value="'+esc(location?.longitude)+'" required></label></div>'+minutes+submit('Save verified coordinates')+'</form>'+
+   (point&&(point.enabled||location)?action(point.enabled?'Close stop':'Reopen stop','stop-state',id):'')+'</details>';
+}
+function moderateStops(){
+ const corridorField=launch()?'':'<label>Corridor (same name for intermediate stops)<input name="corridor" maxlength="60"></label>';
+ const entries=launch()?points.map(p=>stopLocation(p.id,p)).join(''):points.map(p=>'<div class="row">'+esc(p.name)+action(p.enabled?'Close stop':'Reopen stop','stop-state',p.id)+'</div>').join('');
+ const gates=launch()?'<section class="panel"><h2>Campus gates</h2>'+campusGates.map(id=>stopLocation(id)).join('')+'</section>':'';
+ return '<section class="panel"><h2>Public pickup points</h2><form data-op="add-stop"><label>Public landmark<input name="name" required maxlength="80"></label>'+corridorField+'<label>Estimated minutes to campus<input type="number" name="minutes" min="1" max="180" required></label>'+submit('Add pickup point')+'</form>'+entries+'</section>'+gates;
+}
+function moderation(){
+ const fares=launch()?'':'<form class="panel" data-op="fare"><h2>One-way fare reference</h2><p>Enter a checked local fare for this direction. Demo estimates only.</p>'+routeFields(defaultQuery(),false)+'<label>Reference fare (₹)<input type="number" name="baseline" min="5" max="10000" required></label><label>Discount (₹)<input type="number" name="discount" value="5" min="5" max="10" required></label>'+submit('Save fare reference')+cases.fares.map(f=>'<p>'+esc(home.stops[f.a])+' → '+esc(home.stops[f.b])+': ₹'+f.baseline+' − ₹'+f.discount+' = ₹'+(f.baseline-f.discount)+' · Last verified: '+esc(f.verified||'Unknown')+'</p>').join('')+'</form>';
+ return hero('Moderator desk','Private case queue and booking controls.')+'<p>Last seven days: '+cases.demand.matched+' of '+cases.demand.searches+' submitted searches found an eligible ride.</p><p>Requests '+cases.summary.requests+' · Completed '+cases.summary.completed+' · No-shows '+cases.summary.absent+' · Cancelled '+cases.summary.cancelled+'</p><section class="panel"><h2>Meeting instructions</h2><form data-op="meeting-point"><label>Stop or gate<select name="id">'+stopOptions([...points.map(p=>p.id),...campusGates],3)+'</select></label><label>Where to stand<input name="instruction" maxlength="180" required></label>'+submit('Save meeting instruction')+'</form></section>'+moderateStops()+fares+
+   '<section class="panel">'+action(home.paused?'Resume bookings':'Pause bookings','pause')+'<h2>Members</h2>'+cases.members.map(m=>'<div class="row">'+esc(m.name)+action(m.suspended?'Restore account':'Suspend account','suspend',m.id)+action('Revoke driver approval','revoke-driver',m.id)+action('Revoke vehicle approval','revoke-vehicle',m.id)+'</div>').join('')+'</section><h2>Cases</h2>'+(cases.cases.map(c=>'<article><b>Case '+c.id+' · '+esc(c.kind)+'</b><p>Booking #'+c.booking+' · Member '+c.actor+' regarding '+c.subject+'</p><p>'+esc(c.note)+'</p>'+(c.resolved?'Resolved':(c.kind==='verification'?action('Approve fictional checks','verify',c.id):'')+action(c.kind==='On-trip assistance'?'Confirm safe conclusion':'Resolve case','resolve',c.id))+'</article>').join('')||'<p>Queue is clear.</p>')+'<details><summary>Audit trail</summary>'+cases.audit.map(a=>'<p>'+esc(a.at)+' UTC · Member '+a.actor+' · '+esc(a.action)+' · #'+a.object+'</p>').join('')+'</details>';
+}
 const navPaths={
  find:'M20 20l-4.2-4.2 M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0',
  offer:'M5 12h14 M12 5v14',
@@ -150,23 +255,24 @@ function navButton(k){
  return '<button type="button" data-cmd="nav" data-view="'+k+'" '+(view===k?'class="active" aria-current="page"':'')+'>'+icon+t[k]+'</button>';
 }
 async function refresh(){
- home=await api('home');setPoints(home.points);
+ home=await api('home');setPoints(home.points,launch()?home.configuredGates:campusGates);
  if(pilot&&!sessionStorage.getItem('screen')&&home.bookings.some(b=>b.status==='Accepted'&&tripStart(b)+7200000>Date.now()))view='trips';
+ const todayIST=new Date(Date.now()+19800000).toISOString().slice(0,10);
  if(!query){
    const saved=sessionStorage.getItem('find-'+home.user.id);
    query=saved?JSON.parse(saved):defaultQuery();
-   if(!campusRoute(query.a,query.b)||query.day<new Date(Date.now()+19800000).toISOString().slice(0,10))query=defaultQuery();
  }
- if(!campusRoute(query.a,query.b)||query.day<new Date(Date.now()+19800000).toISOString().slice(0,10))query=defaultQuery();
+ if(!campusRoute(query.a,query.b)||query.day<todayIST)query=defaultQuery();
  query.roles=[home.user.role];
+ if(launch())query.width=15;
  if(!home.user.woman&&query.gender==='Women-only ride')query.gender='Any';
  sessionStorage.setItem('find-'+home.user.id,JSON.stringify(query));
- if(view==='find')matches=publicStops.length?await api('search',query):[];
- if(view==='cases')cases=await api('cases');
- sessionStorage.setItem('screen',view);
- const todayIST=new Date(Date.now()+19800000).toISOString().slice(0,10);
- const canOffer=pilot?home.user.driver_until>=todayIST&&home.user.vehicle_until>=todayIST:home.user.driver_until;
+ const canOffer=pilot?home.user.driver_until>=todayIST&&home.user.vehicle_until>=todayIST&&(!launch()||home.user.vehicle_ready):home.user.driver_until;
  const pages=['find',...(canOffer?['offer']:[]),'trips','account',...(home.user.mod?['cases']:[])];if(!pages.includes(view))view='find';
+ if(view==='find')matches=(launch()?hasRoutes():publicStops.length)?await api('search',query):[];
+ if(view==='cases')cases=await api('cases');
+ if(view==='account'&&launch())safetyContacts=(await api('safety-status')).emails;
+ sessionStorage.setItem('screen',view);
  app.innerHTML='<div class="navrow"><nav aria-label="Main">'+pages.map(navButton).join('')+'</nav><small>'+esc(home.user.name)+' · '+esc(home.user.role)+'</small></div>'+(home.paused?'<p class="banner">New bookings paused. You can still view and cancel trips.</p>':'')+({find,offer,trips,account,cases:moderation}[view])();updateWait();
 }
 async function work(fn){
@@ -176,14 +282,24 @@ const womenOnlyUpdate='Find matching rides to apply your women-only preference.'
 function womenOnlyChanged(){
  return (app.querySelector('[name="womenOnly"]')?.checked??false)!==(query.gender==='Women-only ride');
 }
+async function sendSos(id){
+ if(sosSending)return;
+ sosSending=true;
+ msg('Sending SOS email…');
+ try{
+   const {sent,failed}=await api('safety-sos',id?{id}:{},{keepalive:true});
+   msg(sent||failed?'SOS emails sent: '+sent+(failed?' · Failed: '+failed:'')+'.':'Add trusted contacts in Account to send SOS email.');
+ }catch(error){msg(error.message)}finally{sosSending=false}
+}
 app.addEventListener('click',e=>{
  const btn=e.target.closest('[data-cmd]');if(!btn)return;
  const cmd=btn.dataset.cmd,id=Number(btn.dataset.id);
+ if(cmd==='safety-sos'||cmd==='safety-sos-call'){void sendSos(id);return}
  if(cmd==='swap'){
    const form=btn.closest('form'),a=form.elements.a,b=form.elements.b;
    const previous=Number(a.value),next=Number(b.value);
-   a.innerHTML=stopOptions(campusGates.includes(next)?campusGates:publicStops,next);
-   form.dataset.changed='true';b.innerHTML=stopOptions(campusGates.includes(previous)?campusGates:publicStops,previous);return;
+   a.innerHTML=stopOptions(campusGates.includes(next)?availableGates:publicStops,next);
+   form.dataset.changed='true';b.innerHTML=stopOptions(campusGates.includes(previous)?availableGates:publicStops,previous);return;
  }
  if(cmd==='point'){
    const form=btn.closest('.planner').querySelector('form');
@@ -191,6 +307,28 @@ app.addEventListener('click',e=>{
    form.dataset.changed='true';target.value=String(id);msg(target.closest('label').querySelector('span').textContent+' · '+corridorStops[id]);return;
  }
  work(async()=>{
+   if(cmd==='safety-code'){
+     boardingCodes.set(id,await api(cmd,{id,...await pickupLocation()}));
+     await refresh();return 'Boarding code ready.';
+   }
+   if(cmd==='safety-share'){
+     const link=await api(cmd,{id});
+     const url=new URL(link.url,location.href);
+     if(!['http:','https:'].includes(url.protocol)||!url.pathname.startsWith('/share/'))throw Error('Trip link unavailable.');
+     sharedTrips.set(id,{...link,url:url.href});
+     await refresh();
+     const field=app.querySelector('[data-cmd="copy-trip-link"][data-id="'+id+'"]')?.parentElement;
+     if(field){field.open=true;field.querySelector('[data-trip-link]').focus()}
+     return 'Trip link ready to copy.';
+   }
+   if(cmd==='copy-trip-link'){
+     const field=btn.parentElement.querySelector('[data-trip-link]');
+     if(sharedTrips.get(id).expiresAt<=Date.now()){
+       sharedTrips.delete(id);await refresh();return 'This link expired. Create a new trip link.';
+     }
+     try{await navigator.clipboard.writeText(field.value);return 'Trip link copied.'}
+     catch{field.focus();field.select();return 'Copy the selected trip link.'}
+   }
    if(cmd==='widen'){query={...query,width:Math.min(240,query.width+30)};await refresh();return 'Time window: ±'+query.width+' minutes.'}
    if(cmd==='login'){
      const planner=app.querySelector('form[data-op="guest"]');
@@ -201,7 +339,7 @@ app.addEventListener('click',e=>{
        if(guestRoute||planner.dataset.changed)guestRoute={a:Number(fields.a.value),b:Number(fields.b.value),day:fields.day.value,minute:mins(fields.time.value)};
      }
      await api(cmd,{id});view='find';query=null;if(guestRoute){home=await api('home');query={...defaultQuery(),...guestRoute};guestRoute=null}window.scrollTo(0,0)}
-   else if(cmd==='logout'){await api(cmd);sessionStorage.clear();home=null;await chooser();return}
+   else if(cmd==='logout'){await api(cmd);sessionStorage.clear();boardingCodes.clear();sharedTrips.clear();safetyContacts=[];home=null;await chooser();return}
    else if(cmd==='nav'){view=btn.dataset.view;window.scrollTo(0,0)}
    else if(cmd==='request'){
      if(womenOnlyChanged())throw Error(womenOnlyUpdate);
@@ -223,7 +361,7 @@ app.addEventListener('change',e=>{
  if(field.name==='womenOnly'){
    form.elements.gender.disabled=field.checked;
    const changed=womenOnlyChanged();
-   for(const button of app.querySelectorAll('[data-cmd="request"],[data-cmd="widen"]'))button.disabled=changed;
+   for(const button of app.querySelectorAll('[data-cmd="request"],[data-cmd="widen"],[data-op="recurring-request"] button'))button.disabled=changed;
    if(changed||status.textContent===womenOnlyUpdate)msg(changed?womenOnlyUpdate:'');
  }
  if(field.name==='declaration'){
@@ -235,6 +373,18 @@ app.addEventListener('change',e=>{
    const capacity=form.elements.capacity,isBike=field.value==='Bike';
    capacity.max=isBike?'1':'4';
    if(isBike)capacity.value='1';
+ }
+ if(field.name==='repeat'){
+   const recurring=field.value!=='once',selected=field.value==='selected';
+   form.elements.weeks.disabled=!recurring;
+   form.elements.weeks.parentElement.hidden=!recurring;
+   const days=form.querySelector('fieldset');
+   days.disabled=!selected;days.hidden=!selected;
+ }
+ if(field.name==='days')form.dataset.daysChanged='true';
+ if(field.name==='day'&&launch()&&form.dataset.op==='offer'&&!form.dataset.daysChanged){
+   const day=new Date(field.value+'T00:00:00Z').getUTCDay();
+   for(const checkbox of form.querySelectorAll('[name="days"]'))checkbox.checked=Number(checkbox.value)===day;
  }
 });
 setInterval(async()=>{
@@ -250,12 +400,27 @@ app.addEventListener('submit',e=>{
  e.preventDefault();const form=e.target,f=new FormData(form),op=form.dataset.op;
  work(async()=>{
   const v=Object.fromEntries(f);v.id=Number(form.dataset.id||f.get('id')||0);
-  for(const name of ['a','b','width','capacity','baseline','discount','weeks','minutes'])if(name in v)v[name]=Number(v[name]);
+  for(const name of ['a','b','width','capacity','baseline','discount','weeks','minutes','latitude','longitude','costShare'])if(name in v)v[name]=Number(v[name]);
   if(op==='commute'||(op==='offer'&&v.weeks>1&&f.has('days')))v.days=f.getAll('days').map(Number);
   if(v.time)v.minute=mins(v.time);
   v.gender=f.has('womenOnly')?'Women-only ride':v.gender||'Any';
   delete v.womenOnly;
   if(op==='identity')v.shareGender=f.has('shareGender');
+  if(op==='student-carry')v.value=f.has('value');
+  if(op==='safety-contacts')v.emails=f.getAll('email').map(email=>email.trim()).filter(Boolean);
+  if(op==='safety-board')Object.assign(v,await pickupLocation());
+  if(v.repeat==='daily')v.days=weekdays.map((_,index)=>index);
+  if(v.repeat==='selected'){
+    v.days=f.getAll('days').map(Number);
+    if(!v.days.length)throw Error('Choose at least one weekday.');
+  }
+  if(op==='recurring-request'){
+    if(womenOnlyChanged())throw Error(womenOnlyUpdate);
+    const weekday=new Date(form.dataset.day+'T00:00:00Z').getUTCDay();
+    if(!v.days.includes(weekday))throw Error('Include '+weekdays[weekday]+' to keep the selected ride in your request.');
+    await api('request',{...query,id:v.id,weeks:v.weeks,days:v.days});
+    view='trips';await refresh();return 'Recurring seat requests sent.';
+  }
   if(op==='guest'){
     if(v.a===v.b)throw Error('Choose two different stops.');
     guestRoute={a:v.a,b:v.b,day:v.day,minute:v.minute};
@@ -263,7 +428,7 @@ app.addEventListener('submit',e=>{
     document.querySelector('#profiles').scrollIntoView({block:'center'});
     return 'Choose a demo profile to see eligible rides.';
   }
-  if(op==='search'){v.roles=[home.user.role];await api('search',{...v,submitted:true});query=v}
+  if(op==='search'){v.roles=[home.user.role];if(launch())v.width=15;await api('search',{...v,submitted:true});query=v}
   else{await api(op==='case'?e.submitter.value:op,v);if(op==='offer')view='trips';if(op==='defaults'||op==='commute'){query=null;sessionStorage.removeItem('find-'+home.user.id)}}
   await refresh();return op==='search'?'Search updated.':'Saved.';
  });
